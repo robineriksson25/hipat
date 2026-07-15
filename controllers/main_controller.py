@@ -98,13 +98,35 @@ class Controller:
         # Serialize Scenario Configurations
         suite_state = self.scenarioController.get_state()
         scenario_paths = {}
-        for name, params in suite_state.items():
+        for name, state in suite_state.items():
+
             scen_filename = f"{name}.scen.json"
             scen_filepath = os.path.join(scen_dir, scen_filename)
+
+            common_options = state.get(
+                "common_options",
+                {
+                    "n": 1
+                }
+            )
+
+            custom_options = state.get(
+                "custom_options",
+                {}
+            )
+
             for option in self.project_options:
-                params.setdefault(option, False)
+                custom_options.setdefault(option, False)
+
+            payload = {
+                "scenario_name": name,
+                "common_options": common_options,
+                "custom_options": custom_options
+            }
+
             with open(scen_filepath, 'w') as f:
-                json.dump({"scenario_name": name, "parameters": params}, f, indent=2)
+                json.dump(payload, f, indent=2)
+
             scenario_paths[name] = os.path.join("scenarios", scen_filename)
             
         # Serialize Multiple Test Case Configurations
@@ -172,7 +194,18 @@ class Controller:
                 if os.path.exists(abs_path):
                     with open(abs_path, 'r') as sf:
                         scen_payload = json.load(sf)
-                        loaded_scenario_states[name] = scen_payload.get("parameters", {})
+                    loaded_scenario_states[name] = {
+                        "common_options": scen_payload.get(
+                            "common_options",
+                            {
+                                "n": 1
+                            }
+                        ),
+                        "custom_options": scen_payload.get(
+                            "custom_options",
+                            {}
+                        )
+                    }
             self.scenarioController.set_state(loaded_scenario_states)
             
             # Deserialize Test Case Configurations

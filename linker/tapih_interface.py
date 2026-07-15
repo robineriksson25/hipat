@@ -76,7 +76,7 @@ class TapihInterface:
 
             scen_gendi = base_gendi
             scen_postpro = base_postpro
-            for opt_name, enabled in scen_kw["parameters"].items():
+            for opt_name, enabled in scen_kw["custom_options"].items():
                 if not enabled:
                     continue
 
@@ -106,7 +106,7 @@ class TS_{scen}(scen.ScenPPins):
         inputFile=r"{inputFile}", 
         gendi_params=r"{gendi_new_path}",
         postpro_params=r"{postpro_new_path}", 
-        **{scen_kw["parameters"]})
+        common_kw={scen_kw["common_options"]})
 """)
 
     def gen_TC_py(self):

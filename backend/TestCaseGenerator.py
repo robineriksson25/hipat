@@ -12,7 +12,7 @@ from scipy.ndimage import uniform_filter1d
 DEFAULT_VALS = {'direction': 'merge',
                'n_sigma': 5,
                'vars': VAR_DEFS_PVA.keys(),
-               'timeSlice': '[120:6500]',
+               'timeSlice': '[120::]',
                'plots': [],
                'listInputScen': [],
                'label': '',

@@ -16,6 +16,11 @@ class AnalysisEditor(QWidget):
         self.get_scenarios_callback = self.main_controller.fetch_scenarios
         self.inject_scenario_callback = self.main_controller.register_scenario
         
+        self.create_ui()
+        self.refresh_available_scenarios()
+        self.refresh_tc_list()
+
+    def create_ui(self):
         main_layout = QHBoxLayout(self)
         
         # LEFT COLUMN: Test Case Workspace Registry
@@ -130,9 +135,6 @@ class AnalysisEditor(QWidget):
         
         right_panel.addWidget(self.param_group)
         main_layout.addLayout(right_panel, stretch=3)
-        
-        self.refresh_available_scenarios()
-        self.refresh_tc_list()
 
     def handle_create_test_case(self):
         name = self.txt_tc_name.text().strip().replace(" ", "_")

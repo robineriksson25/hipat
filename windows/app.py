@@ -238,6 +238,8 @@ class HiPATStudio(QMainWindow):
     def show_pdf(self):
         projPath = Path(self.controller.current_project_path)
         results_dir = Path.joinpath(projPath, "results")
+        if not results_dir.exists():
+            return
         subdir = next(d for d in results_dir.iterdir() if d.is_dir())
 
         matches = list((subdir / "report").glob(f"ALIX_{projPath.name}.pdf"))

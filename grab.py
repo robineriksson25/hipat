@@ -41,7 +41,7 @@ def concatenate_py_files(directory_path, output_filename="combined_code.txt", re
             try:
                 # 'errors="replace"' ensures the script won't crash on unreadable characters
                 with open(file_path, "r", encoding="utf-8", errors="replace") as infile:
-                    if file_path.name != basename(argv[0]):
+                    if file_path.name != "grab.py":
                         outfile.write(infile.read())
                         print(f"Successfully added: {file_path.name}")
             except Exception as e:

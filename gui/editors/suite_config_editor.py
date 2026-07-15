@@ -2,7 +2,7 @@ import json
 from typing import TYPE_CHECKING
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QGroupBox, QLabel, QLineEdit, QPushButton,
-    QListWidget, QMessageBox, QFileDialog, QListWidgetItem, QCheckBox, QInputDialog, QTabWidget
+    QListWidget, QMessageBox, QFileDialog, QListWidgetItem, QCheckBox, QInputDialog, QTabWidget, QSpinBox
 )
 from PySide6.QtCore import Qt
 
@@ -24,6 +24,12 @@ class SuiteConfigEditor(QWidget):
             self.controller.scenario_states = {}
 
         # Core Layout Setup
+        self.create_ui()
+
+        # Pull initial list setup from project context
+        self.refresh_list()
+
+    def create_ui(self):
         main_layout = QHBoxLayout(self)
 
         # ---------------------------------------------------------------------
@@ -70,11 +76,25 @@ class SuiteConfigEditor(QWidget):
         split_layout = QHBoxLayout()
         
         # Left side of the split: Checkable list parameters
-        self.param_group = QGroupBox("Options for [No Scenario Selected]")
-        param_layout = QVBoxLayout(self.param_group)
+        options_layout = QVBoxLayout()
+        #predefined options
+        n_layout = QHBoxLayout()
 
-        action_bar = QHBoxLayout()
-        self.btn_add_opt = QPushButton("New Option")
+        n_label = QLabel("Number of Iterations:")
+        self.n_box = QSpinBox()
+        self.n_box.setRange(1, 1000)
+        self.n_box.setValue(1)
+        self.n_box.valueChanged.connect(self.auto_commit_current_form)
+        n_layout.addWidget(n_label)
+        n_layout.addWidget(self.n_box)
+
+        options_layout.addLayout(n_layout)
+        #custom options
+        self.custom_option_group = QGroupBox("Custom Options for [No Scenario Selected]")
+        custom_option_layout = QVBoxLayout(self.custom_option_group)
+
+        custom_action_bar = QHBoxLayout()
+        self.btn_add_opt = QPushButton("New Custom Option")
         self.btn_add_opt.setStyleSheet("background-color: #6c8ebf; color: white; font-weight: bold; padding: 5px;")
         self.btn_add_opt.clicked.connect(self.handle_add_custom_option)
         
@@ -82,22 +102,25 @@ class SuiteConfigEditor(QWidget):
         self.btn_remove_opt.setStyleSheet("background-color: #d9534f; color: white; font-weight: bold; padding: 5px;")
         self.btn_remove_opt.clicked.connect(self.handle_remove_custom_option)
         
-        action_bar.addWidget(self.btn_add_opt)
-        action_bar.addWidget(self.btn_remove_opt)
-        action_bar.addStretch()
-        param_layout.addLayout(action_bar)
+        custom_action_bar.addWidget(self.btn_add_opt)
+        custom_action_bar.addWidget(self.btn_remove_opt)
+        custom_action_bar.addStretch()
+        custom_option_layout.addLayout(custom_action_bar)
 
         # Swapped from QTableWidget to a simple checkable QListWidget
         self.list_options = QListWidget()
         self.list_options.itemChanged.connect(self.auto_commit_current_form)
         self.list_options.currentItemChanged.connect(self.update_selected_option)
 
-        param_layout.addWidget(self.list_options)
+        custom_option_layout.addWidget(self.list_options)
         
-        split_layout.addWidget(self.param_group, stretch=1)
+
+        options_layout.addWidget(self.custom_option_group)
+        split_layout.addLayout(options_layout)
+        # split_layout.addWidget(self.custom_option_group, stretch=1)
         
         # Right side of the split: Left completely empty per your requirements
-        self.right_group = QGroupBox(f"Option Editor: [no option selected]")
+        self.right_group = QGroupBox(f"Custom Option Editor: [no option selected]")
         right_group_layout = QVBoxLayout(self.right_group)
         
         self.xml_tabs = QTabWidget()
@@ -118,16 +141,7 @@ class SuiteConfigEditor(QWidget):
         right_panel.addLayout(split_layout)
 
         main_layout.addLayout(right_panel, stretch=3)
-
-        # Pull initial list setup from project context
-        self.refresh_list()
-
-    # ---------------------------------------------------------------------
-    # Grid Row Modifiers
-    # ---------------------------------------------------------------------
-    # ---------------------------------------------------------------------
-    # List Modification Controls
-    # ---------------------------------------------------------------------
+    
     def handle_add_custom_option(self):
         name, ok = QInputDialog.getText(self, "Add Scenario Option", "Option name:")
         name = name.strip().replace(" ", "_")
@@ -180,27 +194,49 @@ class SuiteConfigEditor(QWidget):
     # Context State Synchronizers
     # ---------------------------------------------------------------------
     def get_form_state(self) -> dict:
-        """Parses the right-aligned checkbox states directly into a bool dictionary."""
-        custom_options_map = {}
+        """Returns the complete scenario state split into common and custom options."""
+
+        custom_options = {}
+
         for i in range(self.list_options.count()):
             item = self.list_options.item(i)
             widget = self.list_options.itemWidget(item)
-            if widget and hasattr(widget, 'label'):
+
+            if widget and hasattr(widget, "label"):
                 key = widget.label.text().strip() #type: ignore
                 if key:
-                    custom_options_map[key] = widget.checkbox.isChecked() #type: ignore
-        return custom_options_map
+                    custom_options[key] = widget.checkbox.isChecked() #type: ignore
+
+        return {
+            "common_options": {
+                "n": self.n_box.value()
+            },
+            "custom_options": custom_options
+        }
 
     def load_scenario_to_form(self, name: str):
             """Loads target scenario configurations as option lists and updates file-backed inline XML editors."""
-            self.param_group.setTitle(f"Options for [{name}]")
-            state = self.controller.scenario_states.get(name, {})
+            self.custom_option_group.setTitle(f"Options for [{name}]")
+            state = self.controller.scenario_states.get(
+                name,
+                {
+                    "common_options": {"n": 1},
+                    "custom_options": {}
+                }
+                )
+
+            common_options = state.get("common_options", {})
+            custom_options = state.get("custom_options", {})
             
             # 1. Rebuild the flat checkbox list (omitting any complex/XML structural parameters)
             self.list_options.blockSignals(True)
             self.list_options.clear()
             
-            for key, value in state.items():
+            self.n_box.blockSignals(True)
+            self.n_box.setValue(common_options.get("n", 1))
+            self.n_box.blockSignals(False)
+
+            for key, value in custom_options.items():
                 if key in ("gendi_params", "postpro_params"):
                     continue  
                     
@@ -236,10 +272,15 @@ class SuiteConfigEditor(QWidget):
 
     def auto_commit_current_form(self):
         """Commits changes immediately to the controller dictionary representation."""
+
         current_item = self.scen_list_widget.currentItem()
+
         if current_item:
             name = current_item.text()
+
             self.controller.scenario_states[name] = self.get_form_state()
+
+            self.main_controller.save_project_payload()
 
     # ---------------------------------------------------------------------
     # Workspace & File Registry Controls
@@ -253,7 +294,12 @@ class SuiteConfigEditor(QWidget):
             return
             
         # Capture the current table grid contents as the base footprint for the new scenario name
-        self.controller.scenario_states[name] = self.get_form_state()
+        self.controller.scenario_states[name] = {
+            "common_options": {
+                "n": self.n_box.value()
+            },
+            "custom_options": self.get_form_state()["custom_options"]
+        }
         self.add_scenario_callback(name)
         self.txt_scen_name.clear()
         self.refresh_list()
@@ -270,37 +316,66 @@ class SuiteConfigEditor(QWidget):
 
     def handle_export_scen_file(self):
         current_item = self.scen_list_widget.currentItem()
+
         if not current_item:
             QMessageBox.warning(self, "No Selection", "Select a scenario configuration block to output.")
             return
+
         name = current_item.text()
-        state = self.controller.scenario_states.get(name, {})
-        file_payload = {"scenario_name": name, "parameters": state}
-        
-        path, _ = QFileDialog.getSaveFileName(self, "Export Scenario JSON File", f"{name}.scen.json", "Scenario Config (*.json)")
+
+        state = self.controller.scenario_states.get(
+            name, 
+            {"common_options": {"n": 1}, "custom_options": {}})
+
+        file_payload = {
+            "scenario_name": name,
+            "common_options": state.get("common_options", {"n": 1}),
+            "custom_options": state.get("custom_options", {})
+        }
+
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export Scenario JSON File",
+            f"{name}.scen.json",
+            "Scenario Config (*.json)")
+
         if path:
             with open(path, 'w') as f:
                 json.dump(file_payload, f, indent=2)
 
     def handle_import_scen_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import Scenario JSON File", "", "Scenario Config (*.json)")
+
         if not path:
             return
+
         try:
             with open(path, 'r') as f:
                 file_payload = json.load(f)
+
             name = file_payload.get("scenario_name", "Imported_Scenario")
-            params = file_payload.get("parameters", {})
-            
+            # New format
+            state = {"common_options": file_payload.get("common_options"), 
+                     "custom_options": file_payload.get("custom_options")}
+
             if name in self.get_scenarios_callback():
                 name = f"{name}_Imported"
-                
-            self.controller.scenario_states[name] = params
+
+            self.controller.scenario_states[name] = state
             self.add_scenario_callback(name)
             self.refresh_list()
-            QMessageBox.information(self, "Success", f"Scenario configuration '{name}' parsed successfully.")
+            QMessageBox.information(
+                self,
+                "Success",
+                f"Scenario configuration '{name}' parsed successfully."
+            )
+
         except Exception as e:
-            QMessageBox.critical(self, "Parse Failure", f"Could not map scenario properties down to workspace structure:\n{str(e)}")
+            QMessageBox.critical(
+                self,
+                "Parse Failure",
+                f"Could not map scenario properties down to workspace structure:\n{str(e)}"
+            )
 
     def refresh_list(self):
         current_selected = self.scen_list_widget.currentItem()

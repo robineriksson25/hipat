@@ -1,0 +1,674 @@
+================================================================================
+FILE: controllers\main_controller.py
+================================================================================
+
+from windows.startup import HiPATStartupDialog
+from typing import TYPE_CHECKING
+import os
+import json
+from PySide6.QtWidgets import QMessageBox
+from pathlib import Path
+import windows.app as ap
+from controllers.tab_controllers import ScenarioController, AnalysisController, OptionController, OptionHandler
+from gui.editors.xml_editor import InlineXMLEditor
+import linker.tapih_interface as tp
+from os import path as op
+
+class Controller:
+    def __init__(self, launcher: HiPATStartupDialog, home: str):
+        self.scenarioController = ScenarioController()
+        self.analysisController = AnalysisController()
+        self.optionController = OptionController()
+        self.optionHandler = OptionHandler(self)
+        self.app : ap.HiPATStudio
+        self.launcher = launcher
+        self.hipat_home = home
+        self.current_project_path = launcher.project_path
+
+        self.tapih = tp.TapihInterface(self)
+
+        self.data = {}
+        self.workspace_scenarios = []
+        self.active_input_stream = "log_txt"
+        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params"]}
+        self.selected_option = ""
+        self.project_options = set()
+        self.postpro_editor: InlineXMLEditor
+        self.gendi_editor: InlineXMLEditor
+    
+    def save_vs_load(self):
+        if self.launcher.is_new:
+            self.workspace_scenarios = []
+            self.save_project_payload()
+            self.tapih.new_project()
+        else:
+            self.load_project_payload(self.current_project_path)
+
+    def register_option(self, name: str):
+            """Register a new option name."""
+            if name not in self.project_options:
+                self.project_options.add(name)
+                
+                # Init empty state for the new option to ensure it gets serialized
+                opt_state = self.optionController.get_state()
+                opt_state[name] = {"gendi_diff": "", "postpro_diff": ""}
+                
+                self.save_project_payload()
+
+    def get_options(self) -> list:
+        """Return list of all registered option names."""
+        return list(self.project_options)
+        
+    def save_option(self):
+            if not len(self.selected_option):
+                return
+                
+            gendi_new = self.gendi_editor.save_xml_content()
+            postpro_new = self.postpro_editor.save_xml_content()
+            
+            if gendi_new and postpro_new:
+                option_payload = self.optionHandler.option_data(gendi_new, postpro_new)
+                
+                # Update option state internally
+                opt_state = self.optionController.get_state()
+                opt_state[self.selected_option] = {
+                    "gendi_diff": option_payload["gendi_diff"],
+                    "postpro_diff": option_payload["postpro_diff"]
+                }
+                
+                # Trigger master save to write all configured files
+                self.save_project_payload()
+    
+    def save_project_payload(self):
+        if hasattr(self, 'app') and self.app and hasattr(self.app, 'tab_analysis'):
+            self.app.tab_analysis.sync_view_to_controller()
+        
+        opt_dir = os.path.join(self.current_project_path, "options")
+        scen_dir = os.path.join(self.current_project_path, "scenarios")
+        tc_dir = os.path.join(self.current_project_path, "testcases")
+        os.makedirs(opt_dir, exist_ok=True)
+        os.makedirs(scen_dir, exist_ok=True)
+        os.makedirs(tc_dir, exist_ok=True)
+        
+        option_state = self.optionController.get_state()
+        opt_paths = {}
+        for name, data in option_state.items():
+            opt_filename = f"{name}.opt.json"
+            opt_filepath = os.path.join(opt_dir, opt_filename)
+            with open(opt_filepath, 'w') as f:
+                json.dump({"option_name": name, "gendi_diff": data["gendi_diff"], "postpro_diff": data["postpro_diff"]}, f, indent=2)
+            opt_paths[name] = os.path.join("options", opt_filename)
+        
+        # Serialize Scenario Configurations
+        suite_state = self.scenarioController.get_state()
+        scenario_paths = {}
+        for name, params in suite_state.items():
+            scen_filename = f"{name}.scen.json"
+            scen_filepath = os.path.join(scen_dir, scen_filename)
+            for option in self.project_options:
+                params.setdefault(option, False)
+            with open(scen_filepath, 'w') as f:
+                json.dump({"scenario_name": name, "parameters": params}, f, indent=2)
+            scenario_paths[name] = os.path.join("scenarios", scen_filename)
+            
+        # Serialize Multiple Test Case Configurations
+        analysis_state = self.analysisController.get_state()
+        test_case_paths = {}
+        for name, state_data in analysis_state.items():
+            tc_filename = f"{name}.tc.json"
+            tc_filepath = os.path.join(tc_dir, tc_filename)
+            with open(tc_filepath, 'w') as f:
+                json.dump(state_data, f, indent=2)
+            test_case_paths[name] = os.path.join("testcases", tc_filename)
+            
+        # Determine active selection hook
+        active_tc = ""
+        if hasattr(self, 'app') and self.app and hasattr(self.app, 'tab_analysis'):
+            curr = self.app.tab_analysis.tc_list_widget.currentItem()
+            if curr:
+                active_tc = curr.text()
+        if not active_tc and analysis_state:
+            active_tc = list(analysis_state.keys())[0]
+
+
+        # Update payload
+        payload = {
+            "file_paths": self.file_paths,
+            "active_input_stream": self.active_input_stream,
+            "workspace_scenarios": self.workspace_scenarios,
+            "suite_config": {"scenario_paths": scenario_paths},
+            "analysis_config": {"test_case_paths": test_case_paths, "active_test_case": active_tc},
+            "options": list(opt_paths.keys()),
+            "option_paths": opt_paths
+        }
+        
+        main_json_path = os.path.join(self.current_project_path, "project.json")
+        try:
+            with open(main_json_path, 'w') as f:
+                json.dump(payload, f, indent=2)
+                self.app.statusBar().showMessage(f"Project directory successfully updated: {self.current_project_path}", 3000)
+        except Exception as e:
+            return f"[ERROR] Could not write project index JSON: {e}"
+        
+        
+        
+    def load_project_payload(self, source_dir: str):
+        main_json_path = os.path.join(source_dir, "project.json")
+        if not os.path.exists(main_json_path):
+            QMessageBox.critical(self.app, "Read Error", "Core project.json configuration index missing.")
+            return
+            
+        try:
+            with open(main_json_path, 'r') as f:
+                self.data = json.load(f)
+            
+            self.file_paths = self.data.get("file_paths", self.file_paths)
+            self.active_input_stream = self.data.get("active_input_stream", "log_txt")
+            self.workspace_scenarios = self.data.get("workspace_scenarios", [])
+            self.app.update_on_load()
+
+            # Deserialize Scenario Configurations
+            suite_data = self.data.get("suite_config", {})
+            scenario_paths = suite_data.get("scenario_paths", {})
+            loaded_scenario_states = {}
+            for name, rel_path in scenario_paths.items():
+                abs_path = os.path.normpath(os.path.join(source_dir, rel_path))
+                if os.path.exists(abs_path):
+                    with open(abs_path, 'r') as sf:
+                        scen_payload = json.load(sf)
+                        loaded_scenario_states[name] = scen_payload.get("parameters", {})
+            self.scenarioController.set_state(loaded_scenario_states)
+            
+            # Deserialize Test Case Configurations
+            analysis_data = self.data.get("analysis_config", {})
+            test_case_paths = analysis_data.get("test_case_paths", {})
+            active_tc = analysis_data.get("active_test_case")
+            
+            loaded_tc_states = {}
+            for name, rel_path in test_case_paths.items():
+                tc_abs_path = os.path.normpath(os.path.join(source_dir, rel_path))
+                if os.path.exists(tc_abs_path):
+                    with open(tc_abs_path, 'r') as tcf:
+                        loaded_tc_states[name] = json.load(tcf)
+            self.analysisController.set_state(loaded_tc_states)
+
+            self.project_options = set(self.data.get("options", []))
+            
+            # Deserialize Option Configurations
+            opt_paths = self.data.get("option_paths", {})
+            loaded_opt_states = {}
+            for name, rel_path in opt_paths.items():
+                abs_path = os.path.normpath(os.path.join(source_dir, rel_path))
+                if os.path.exists(abs_path):
+                    with open(abs_path, 'r') as of:
+                        opt_payload = json.load(of)
+                        loaded_opt_states[name] = opt_payload
+            self.optionController.set_state(loaded_opt_states)
+
+            # Sync to the editors
+            if hasattr(self, 'app') and self.app:
+                if hasattr(self.app, 'tab_analysis'):
+                    self.app.tab_analysis.load_state_from_controller()
+                    if active_tc and active_tc in loaded_tc_states:
+                        for i in range(self.app.tab_analysis.tc_list_widget.count()):
+                            if self.app.tab_analysis.tc_list_widget.item(i).text() == active_tc:
+                                self.app.tab_analysis.tc_list_widget.setCurrentRow(i)
+                                self.app.tab_analysis.load_test_case_to_form(active_tc)
+                                break
+                if hasattr(self.app, 'tab_suite'):
+                    self.app.tab_suite.refresh_list()
+
+            self.app.statusBar().showMessage(f"Project loaded successfully.", 3000)
+        except Exception as e:
+            QMessageBox.critical(self.app, "Read Error", f"Could not map target project contents:\n{str(e)}")
+
+    def register_scenario(self, name: str):
+        if name not in self.workspace_scenarios:
+            self.workspace_scenarios.append(name)
+            self.save_project_payload()
+
+    def fetch_scenarios(self) -> list:
+        return self.workspace_scenarios
+    
+    def sync_active_stream_state(self):
+        if self.app.rad_gendi.isChecked(): self.active_input_stream = "gendi_command"
+        elif self.app.rad_log.isChecked(): self.active_input_stream = "log_txt"
+        elif self.app.rad_traj.isChecked(): self.active_input_stream = "trajectory_xpf"
+        
+        self.app.update_on_load()
+        self.save_project_payload()
+
+    def get_available_test_cases(self) -> list:
+        tc_dir = os.path.join(self.current_project_path, "testcases")
+        if not os.path.exists(tc_dir):
+            return []
+        
+        tcs = []
+        for f in os.listdir(tc_dir):
+            if f.endswith(".tc.json"):
+                label = f[:-8] # Strip '.tc.json' suffix to extract raw label signature
+                tcs.append(label)
+        return sorted(tcs)
+
+    def resolve_dependencies(self, selected_test_cases: list) -> list:
+        tc_dir = os.path.join(self.current_project_path, "testcases")
+        required_scenarios = set()
+        
+        for tc_label in selected_test_cases:
+            tc_filepath = os.path.join(tc_dir, f"{tc_label}.tc.json")
+            if os.path.exists(tc_filepath):
+                try:
+                    with open(tc_filepath, 'r') as f:
+                        tc_payload = json.load(f)
+                        scens = tc_payload.get("listInputScen", []) # Extract target input arrays
+                        for s in scens:
+                            required_scenarios.add(s)
+                except Exception:
+                    pass
+
+        return sorted(list(required_scenarios))
+
+    def trigger_pipeline_run(self):
+            self.save_project_payload()
+            
+            # Capture the variables right when the user clicks 'RUN TESTS'
+            self.run_tcs = [item.text() for item in self.app.execution_tc_list.selectedItems()]
+            self.run_scens = self.resolve_dependencies(self.run_tcs)
+            enable_skips = self.app.skipBox.isChecked()
+            # For validation / tracking:
+            print(f"[EXECUTION] Target Test Cases: {self.run_tcs}")
+            print(f"[EXECUTION] Target Required Scenarios: {self.run_scens}")
+
+            self.tapih.config(enable_skips)
+            self.tapih.run()
+            self.app.show_pdf()
+
+
+================================================================================
+FILE: gui\editors\suite_config_editor.py
+================================================================================
+
+import json
+from typing import TYPE_CHECKING
+from PySide6.QtWidgets import (
+    QWidget, QHBoxLayout, QVBoxLayout, QGroupBox, QLabel, QLineEdit, QPushButton,
+    QListWidget, QMessageBox, QFileDialog, QListWidgetItem, QCheckBox, QInputDialog, QTabWidget, QSpinBox
+)
+from PySide6.QtCore import Qt
+
+if TYPE_CHECKING:
+    from controllers.main_controller import Controller
+
+from gui.editors.xml_editor import InlineXMLEditor
+class SuiteConfigEditor(QWidget):
+    def __init__(self, main_controller: Controller):
+        super().__init__()
+        
+        self.main_controller = main_controller
+        self.controller = self.main_controller.scenarioController
+        self.add_scenario_callback = self.main_controller.register_scenario
+        self.get_scenarios_callback = self.main_controller.fetch_scenarios
+
+        # Ensure our state map registry is safely instantiated on the scenario controller
+        if not hasattr(self.controller, 'scenario_states'):
+            self.controller.scenario_states = {}
+
+        # Core Layout Setup
+        self.create_ui()
+
+        # Pull initial list setup from project context
+        self.refresh_list()
+
+    def create_ui(self):
+        main_layout = QHBoxLayout(self)
+
+        # ---------------------------------------------------------------------
+        # LEFT PANEL: Scenario Workspace Registry & Project IO Tools
+        # ---------------------------------------------------------------------
+        left_panel = QVBoxLayout()
+        
+        create_group = QGroupBox("Scenario Setup")
+        create_layout = QVBoxLayout(create_group)
+        create_layout.addWidget(QLabel("New Scenario Name:"))
+        self.txt_scen_name = QLineEdit()
+        self.txt_scen_name.setPlaceholderText("e.g., Nominal_Orbit_Run")
+        create_layout.addWidget(self.txt_scen_name)
+        
+        btn_create = QPushButton("Create Scenario Workspace")
+        btn_create.setStyleSheet("background-color: #9673a6; color: white; font-weight: bold; padding: 6px;")
+        btn_create.clicked.connect(self.handle_create_scenario)
+        create_layout.addWidget(btn_create)
+        left_panel.addWidget(create_group)
+
+        list_group = QGroupBox("Active Scenario Workspace Registry")
+        list_layout = QVBoxLayout(list_group)
+        self.scen_list_widget = QListWidget()
+        self.scen_list_widget.itemClicked.connect(self.handle_scen_item_clicked)
+        list_layout.addWidget(self.scen_list_widget)
+
+        # File Import/Export action alignment row
+        file_actions = QHBoxLayout()
+        btn_import = QPushButton("Import Scenario JSON")
+        btn_import.clicked.connect(self.handle_import_scen_file)
+        btn_export = QPushButton("Export Selected JSON")
+        btn_export.clicked.connect(self.handle_export_scen_file)
+        file_actions.addWidget(btn_import)
+        file_actions.addWidget(btn_export)
+        list_layout.addLayout(file_actions)
+
+        left_panel.addWidget(list_group)
+        main_layout.addLayout(left_panel, stretch=1)
+
+        # ---------------------------------------------------------------------
+        # RIGHT PANEL: Horizontally Split Configuration Layout
+        # ---------------------------------------------------------------------
+        right_panel = QVBoxLayout()
+        split_layout = QHBoxLayout()
+        
+        # Left side of the split: Checkable list parameters
+        options_layout = QVBoxLayout()
+        #predefined options
+        n_layout = QHBoxLayout()
+
+        n_label = QLabel("Number of Iterations:")
+        self.n_box = QSpinBox()
+        self.n_box.setRange(1, 1000)
+        self.n_box.setValue(1)
+        n_layout.addWidget(n_label)
+        n_layout.addWidget(self.n_box)
+
+        options_layout.addLayout(n_layout)
+        #custom options
+        self.custom_option_group = QGroupBox("Custom Options for [No Scenario Selected]")
+        custom_option_layout = QVBoxLayout(self.custom_option_group)
+
+        custom_action_bar = QHBoxLayout()
+        self.btn_add_opt = QPushButton("New Custom Option")
+        self.btn_add_opt.setStyleSheet("background-color: #6c8ebf; color: white; font-weight: bold; padding: 5px;")
+        self.btn_add_opt.clicked.connect(self.handle_add_custom_option)
+        
+        self.btn_remove_opt = QPushButton("Remove Selected")
+        self.btn_remove_opt.setStyleSheet("background-color: #d9534f; color: white; font-weight: bold; padding: 5px;")
+        self.btn_remove_opt.clicked.connect(self.handle_remove_custom_option)
+        
+        custom_action_bar.addWidget(self.btn_add_opt)
+        custom_action_bar.addWidget(self.btn_remove_opt)
+        custom_action_bar.addStretch()
+        custom_option_layout.addLayout(custom_action_bar)
+
+        # Swapped from QTableWidget to a simple checkable QListWidget
+        self.list_options = QListWidget()
+        self.list_options.itemChanged.connect(self.auto_commit_current_form)
+        self.list_options.currentItemChanged.connect(self.update_selected_option)
+
+        custom_option_layout.addWidget(self.list_options)
+        
+
+        options_layout.addWidget(self.custom_option_group)
+        split_layout.addLayout(options_layout)
+        # split_layout.addWidget(self.custom_option_group, stretch=1)
+        
+        # Right side of the split: Left completely empty per your requirements
+        self.right_group = QGroupBox(f"Custom Option Editor: [no option selected]")
+        right_group_layout = QVBoxLayout(self.right_group)
+        
+        self.xml_tabs = QTabWidget()
+        right_group_layout.addWidget(self.xml_tabs)
+        
+        actions_layout = QHBoxLayout()
+        self.btn_save = QPushButton("Save Option")
+        self.btn_save.setEnabled(False)
+        self.btn_save.clicked.connect(self.main_controller.save_option)
+        actions_layout.addWidget(self.btn_save)
+        
+        right_group_layout.addLayout(actions_layout)
+        self.gendi_editor = InlineXMLEditor("GenDi Parameters", "gendi_params", self.main_controller)
+        self.main_controller.gendi_editor = self.gendi_editor
+        self.postpro_editor = InlineXMLEditor("PostPro Parameters", "postpro_params", self.main_controller)
+        self.main_controller.postpro_editor = self.postpro_editor
+        split_layout.addWidget(self.right_group, stretch=10)
+        right_panel.addLayout(split_layout)
+
+        main_layout.addLayout(right_panel, stretch=3)
+    
+    def handle_add_custom_option(self):
+        name, ok = QInputDialog.getText(self, "Add Scenario Option", "Option name:")
+        name = name.strip().replace(" ", "_")
+        if ok and name.strip():
+            opt_name = name.strip()
+
+            # Register with controller
+            self.main_controller.register_option(opt_name)
+
+            # Prevent duplicates
+            for i in range(self.list_options.count()):
+                item = self.list_options.item(i)
+                widget = self.list_options.itemWidget(item)
+                if widget and widget.label.text() == opt_name: #type: ignore
+                    return
+
+            item = QListWidgetItem()
+            self.list_options.addItem(item)
+            # Create a right-aligned custom widget layout
+            container = QWidget()
+            layout = QHBoxLayout(container)
+            layout.setContentsMargins(5, 2, 5, 2)
+            
+            label = QLabel(opt_name)
+            checkbox = QCheckBox()
+            checkbox.setChecked(False)
+            checkbox.stateChanged.connect(self.auto_commit_current_form)
+            
+            layout.addWidget(label)
+            layout.addStretch()
+            layout.addWidget(checkbox)
+            
+            # Attach references to easily read them back later
+            container.label = label #type: ignore
+            container.checkbox = checkbox #type: ignore
+            
+            self.list_options.setItemWidget(item, container)
+            self.auto_commit_current_form()
+
+    def handle_remove_custom_option(self):
+        """Drops the selected row item from the custom options list."""
+        curr_item = self.list_options.currentItem()
+        if curr_item:
+            self.list_options.takeItem(self.list_options.row(curr_item))
+            self.auto_commit_current_form()
+        else:
+            QMessageBox.information(self, "No Selection", "Please select a specific parameter within the list to drop.")
+
+    # ---------------------------------------------------------------------
+    # Context State Synchronizers
+    # ---------------------------------------------------------------------
+    def get_form_state(self) -> dict:
+        """Parses the right-aligned checkbox states directly into a bool dictionary."""
+        custom_options_map = {}
+        for i in range(self.list_options.count()):
+            item = self.list_options.item(i)
+            widget = self.list_options.itemWidget(item)
+            if widget and hasattr(widget, 'label'):
+                key = widget.label.text().strip() #type: ignore
+                if key:
+                    custom_options_map[key] = widget.checkbox.isChecked() #type: ignore
+        return custom_options_map
+
+    def load_scenario_to_form(self, name: str):
+            """Loads target scenario configurations as option lists and updates file-backed inline XML editors."""
+            self.custom_option_group.setTitle(f"Options for [{name}]")
+            state = self.controller.scenario_states.get(name, {})
+            
+            # 1. Rebuild the flat checkbox list (omitting any complex/XML structural parameters)
+            self.list_options.blockSignals(True)
+            self.list_options.clear()
+            
+            for key, value in state.items():
+                if key in ("gendi_params", "postpro_params"):
+                    continue  
+                    
+                item = QListWidgetItem()
+                self.list_options.addItem(item)
+                
+                container = QWidget()
+                layout = QHBoxLayout(container)
+                layout.setContentsMargins(5, 2, 5, 2)
+                
+                label = QLabel(str(key))
+                checkbox = QCheckBox()
+                
+                is_checked = value if isinstance(value, bool) else str(value).strip().lower() == "true"
+                checkbox.setChecked(is_checked)
+                checkbox.stateChanged.connect(self.auto_commit_current_form)
+                
+                layout.addWidget(label)
+                layout.addStretch()
+                layout.addWidget(checkbox)
+                
+                container.label = label #type: ignore
+                container.checkbox = checkbox #type: ignore
+                self.list_options.setItemWidget(item, container)
+                
+            self.list_options.blockSignals(False)
+
+            self.create_xml_tabs()
+
+    # ---------------------------------------------------------------------
+    # Global Component Lifecycle Synchronizers
+    # ---------------------------------------------------------------------
+
+    def auto_commit_current_form(self):
+        """Commits changes immediately to the controller dictionary representation."""
+        current_item = self.scen_list_widget.currentItem()
+        if current_item:
+            name = current_item.text()
+            self.controller.scenario_states[name] = self.get_form_state()
+
+    # ---------------------------------------------------------------------
+    # Workspace & File Registry Controls
+    # ---------------------------------------------------------------------
+    def handle_create_scenario(self):
+        name = self.txt_scen_name.text().strip().replace(" ", "_")
+        if not name: 
+            return
+        if name in self.get_scenarios_callback():
+            QMessageBox.warning(self, "Duplicate Name", f"'{name}' already exists in workspace setup.")
+            return
+            
+        # Capture the current table grid contents as the base footprint for the new scenario name
+        self.controller.scenario_states[name] = self.get_form_state()
+        self.add_scenario_callback(name)
+        self.txt_scen_name.clear()
+        self.refresh_list()
+        
+        # Shift selection straight to the newly configured entity context
+        for i in range(self.scen_list_widget.count()):
+            if self.scen_list_widget.item(i).text() == name:
+                self.scen_list_widget.setCurrentRow(i)
+                self.load_scenario_to_form(name)
+                break
+
+    def handle_scen_item_clicked(self, item):
+        self.load_scenario_to_form(item.text())
+
+    def handle_export_scen_file(self):
+        current_item = self.scen_list_widget.currentItem()
+        if not current_item:
+            QMessageBox.warning(self, "No Selection", "Select a scenario configuration block to output.")
+            return
+        name = current_item.text()
+        state = self.controller.scenario_states.get(name, {})
+        file_payload = {"scenario_name": name, "parameters": state}
+        
+        path, _ = QFileDialog.getSaveFileName(self, "Export Scenario JSON File", f"{name}.scen.json", "Scenario Config (*.json)")
+        if path:
+            with open(path, 'w') as f:
+                json.dump(file_payload, f, indent=2)
+
+    def handle_import_scen_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Import Scenario JSON File", "", "Scenario Config (*.json)")
+        if not path:
+            return
+        try:
+            with open(path, 'r') as f:
+                file_payload = json.load(f)
+            name = file_payload.get("scenario_name", "Imported_Scenario")
+            params = file_payload.get("parameters", {})
+            
+            if name in self.get_scenarios_callback():
+                name = f"{name}_Imported"
+                
+            self.controller.scenario_states[name] = params
+            self.add_scenario_callback(name)
+            self.refresh_list()
+            QMessageBox.information(self, "Success", f"Scenario configuration '{name}' parsed successfully.")
+        except Exception as e:
+            QMessageBox.critical(self, "Parse Failure", f"Could not map scenario properties down to workspace structure:\n{str(e)}")
+
+    def refresh_list(self):
+        current_selected = self.scen_list_widget.currentItem()
+        prev_name = current_selected.text() if current_selected else None
+        self.scen_list_widget.clear()
+
+        all_scens = self.get_scenarios_callback()
+        self.scen_list_widget.addItems(all_scens)
+
+        if prev_name and prev_name in all_scens:
+            for i in range(self.scen_list_widget.count()):
+                if self.scen_list_widget.item(i).text() == prev_name:
+                    self.scen_list_widget.setCurrentRow(i)
+                    self.load_scenario_to_form(prev_name)  # <-- Added this line
+                    break
+        elif self.scen_list_widget.count() > 0:
+            self.scen_list_widget.setCurrentRow(0)
+            self.load_scenario_to_form(self.scen_list_widget.currentItem().text())
+
+    def update_selected_option(self, current, previous):
+        if not current:
+            return
+        widget = self.list_options.itemWidget(current)
+        if not widget:
+            return
+        self.main_controller.selected_option = widget.label.text() #type: ignore
+        self.btn_save.setEnabled(True)
+        self.right_group.setTitle(f'Option Editor: [{self.main_controller.selected_option}]')
+        self.create_xml_tabs()
+
+    def create_xml_tabs(self):
+        self.xml_tabs.clear()
+        opt_selected: bool = len(self.main_controller.selected_option) > 0
+        # GenDi Parameters tab
+        if self.main_controller.file_paths.get("gendi_params") and opt_selected:
+            self.xml_tabs.addTab(self.gendi_editor, "GenDi Parameters")
+            self.gendi_editor.refresh_from_controller()
+
+        else:
+            if opt_selected:
+                msg = "Please configure the GenDi Parameters file in the Dependencies tab"
+            else:
+                msg = "Please select an option to edit"
+
+            gendi_msg = QWidget()
+            gendi_layout = QVBoxLayout(gendi_msg)
+            gendi_label = QLabel(msg)
+            gendi_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            gendi_label.setStyleSheet("padding: 20px; color: #666;")
+            gendi_layout.addWidget(gendi_label)
+            self.xml_tabs.addTab(gendi_msg, "GenDi Parameters")
+
+        # PostPro Parameters tab
+        if self.main_controller.file_paths.get("postpro_params") and opt_selected:
+            self.xml_tabs.addTab(self.postpro_editor, "PostPro Parameters")
+            self.postpro_editor.refresh_from_controller()
+        else:
+            if opt_selected:
+                msg = "Please configure the PostPro Parameters file in the Dependencies tab"
+            else:
+                msg = "Please select an option to edit"
+            postpro_msg = QWidget()
+            postpro_layout = QVBoxLayout(postpro_msg)
+            postpro_label = QLabel(msg)
+            postpro_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            postpro_label.setStyleSheet("padding: 20px; color: #666;")
+            postpro_layout.addWidget(postpro_label)
+            self.xml_tabs.addTab(postpro_msg, "PostPro Parameters")
