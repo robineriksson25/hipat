@@ -1,15 +1,13 @@
 from windows.startup import HiPATStartupDialog
-from typing import TYPE_CHECKING
 import os
 import json
-from PySide6.QtWidgets import QMessageBox
-from pathlib import Path
+from PySide6.QtWidgets import QMessageBox, QApplication
+from PySide6.QtCore import QProcess
 import windows.app as ap
 from controllers.tab_controllers import ScenarioController, AnalysisController, OptionController, OptionHandler
 from gui.editors.xml_editor import InlineXMLEditor
 import linker.tapih_interface as tp
-from os import path as op
-
+from gui import terminal
 class Controller:
     def __init__(self, launcher: HiPATStartupDialog, home: str):
         self.scenarioController = ScenarioController()
@@ -309,7 +307,7 @@ class Controller:
             print(f"[EXECUTION] Target Required Scenarios: {self.run_scens}")
 
             self.tapih.config(enable_skips)
-            self.tapih.run()
-            self.app.show_pdf()
-
-
+            self.process = QProcess()
+            self.process.finished.connect(self.app.show_pdf)
+            
+            self.tapih.run(self.process)

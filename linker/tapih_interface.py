@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
+from PySide6.QtCore import QProcess, QProcessEnvironment
 import linker.params_xml_helper as params
 from xmldiff import main as diff
 from os import path as op, mkdir, environ
@@ -35,10 +36,16 @@ class TapihInterface:
         self.gen_scenarios()
         self.gen_TC_py()
     
-    def run(self):
-        env = environ.copy()
-        env["PYTHONPATH"] = self.controller.hipat_home
-        subprocess.run(['tapih', 'run', op.join(self.proj_path, 'results'), self.tapih_path], env=env) 
+    def run(self, process: QProcess):
+        tapih_command = "tapih run {results} {data}".format(results=op.join(self.proj_path, 'results'), data=self.tapih_path)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("PYTHONPATH", self.controller.hipat_home)
+        process.setProcessEnvironment(env)
+
+        program = "cmd.exe"
+        args = ["/c", "start", "/wait", "HiPAT Runner", "cmd", "/c", tapih_command]
+
+        process.start(program, args)
     
     def gen_params_xml(self, skip):
         tree = params.load_config(self.params_xml)

@@ -2,7 +2,7 @@ import json
 import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit, QComboBox,
-    QListWidget, QGroupBox, QFormLayout, QSpinBox, QMessageBox, QAbstractItemView, QFileDialog
+    QListWidget, QGroupBox, QFormLayout, QSpinBox, QCheckBox, QMessageBox, QAbstractItemView, QFileDialog
 )
 from controllers.main_controller import Controller
 from backend.variables import VAR_DEFS_PVA
@@ -73,11 +73,25 @@ class AnalysisEditor(QWidget):
         self.spin_n_sigma.setValue(5)
         self.spin_n_sigma.valueChanged.connect(self.auto_commit_current_form)
         struct_layout.addRow("N Sigma Bounds:", self.spin_n_sigma)
+
         
         self.txt_time_slice = QLineEdit()
         self.txt_time_slice.setText("[120:]")
         self.txt_time_slice.textChanged.connect(self.auto_commit_current_form)
         struct_layout.addRow("Time Slice Filter:", self.txt_time_slice)
+
+        # Added Resync Option (Boolean)
+        self.chk_resync = QCheckBox()
+        self.chk_resync.setChecked(True)
+        self.chk_resync.stateChanged.connect(self.auto_commit_current_form)
+        struct_layout.addRow("Fix sigma/error desync:", self.chk_resync)
+
+        # Added Smoothing Option (Int)
+        self.spin_smoothing = QSpinBox()
+        self.spin_smoothing.setRange(1, 1000)
+        self.spin_smoothing.setValue(1)
+        self.spin_smoothing.valueChanged.connect(self.auto_commit_current_form)
+        struct_layout.addRow("Smoothing Window:", self.spin_smoothing)
         form_container.addLayout(struct_layout)
         
         # Sub-lists: Variables & Plots side by side
@@ -163,6 +177,8 @@ class AnalysisEditor(QWidget):
         return {
             "direction": self.combo_direction.currentText(),
             "n_sigma": self.spin_n_sigma.value(),
+            "resync": self.chk_resync.isChecked(),
+            "smoothing": self.spin_smoothing.value(),
             "timeSlice": self.txt_time_slice.text().strip(),
             "vars": selected_vars,
             "plots": selected_plots,
@@ -172,17 +188,21 @@ class AnalysisEditor(QWidget):
     def load_test_case_to_form(self, name: str):
         self.param_group.setTitle(f"TestCase Parameters [{name}]")
         state = self.controller.test_case_states.get(name, {
-            "direction": "merge", "n_sigma": 5, "timeSlice": "[120:]", "vars": [], "plots": [], "listInputScen": []
+            "direction": "merge", "n_sigma": 5, "resync": False, "smoothing": 0, "timeSlice": "[120:]", "vars": [], "plots": [], "listInputScen": []
         })
         
         self.combo_direction.blockSignals(True)
         self.spin_n_sigma.blockSignals(True)
+        self.chk_resync.blockSignals(True)
+        self.spin_smoothing.blockSignals(True)
         self.txt_time_slice.blockSignals(True)
         self.list_vars.blockSignals(True)
         self.list_plots.blockSignals(True)
         
         self.combo_direction.setCurrentText(state.get("direction", "merge"))
         self.spin_n_sigma.setValue(state.get("n_sigma", 5))
+        self.chk_resync.setChecked(state.get("resync", False))
+        self.spin_smoothing.setValue(state.get("smoothing", 0))
         self.txt_time_slice.setText(state.get("timeSlice", "[120:]"))
         
         for i in range(self.list_vars.count()):
@@ -198,6 +218,8 @@ class AnalysisEditor(QWidget):
         
         self.combo_direction.blockSignals(False)
         self.spin_n_sigma.blockSignals(False)
+        self.chk_resync.blockSignals(False)
+        self.spin_smoothing.blockSignals(False)
         self.txt_time_slice.blockSignals(False)
         self.list_vars.blockSignals(False)
         self.list_plots.blockSignals(False)

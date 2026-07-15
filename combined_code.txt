@@ -645,17 +645,15 @@ FILE: controllers\main_controller.py
 ================================================================================
 
 from windows.startup import HiPATStartupDialog
-from typing import TYPE_CHECKING
 import os
 import json
-from PySide6.QtWidgets import QMessageBox
-from pathlib import Path
+from PySide6.QtWidgets import QMessageBox, QApplication
+from PySide6.QtCore import QProcess
 import windows.app as ap
 from controllers.tab_controllers import ScenarioController, AnalysisController, OptionController, OptionHandler
 from gui.editors.xml_editor import InlineXMLEditor
 import linker.tapih_interface as tp
-from os import path as op
-
+from gui import terminal
 class Controller:
     def __init__(self, launcher: HiPATStartupDialog, home: str):
         self.scenarioController = ScenarioController()
@@ -955,10 +953,10 @@ class Controller:
             print(f"[EXECUTION] Target Required Scenarios: {self.run_scens}")
 
             self.tapih.config(enable_skips)
-            self.tapih.run()
-            self.app.show_pdf()
-
-
+            self.process = QProcess()
+            self.process.finished.connect(self.app.show_pdf)
+            
+            self.tapih.run(self.process)
 
 ================================================================================
 FILE: controllers\tab_controllers.py
@@ -1051,7 +1049,7 @@ import json
 import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit, QComboBox,
-    QListWidget, QGroupBox, QFormLayout, QSpinBox, QMessageBox, QAbstractItemView, QFileDialog
+    QListWidget, QGroupBox, QFormLayout, QSpinBox, QCheckBox, QMessageBox, QAbstractItemView, QFileDialog
 )
 from controllers.main_controller import Controller
 from backend.variables import VAR_DEFS_PVA
@@ -1122,11 +1120,25 @@ class AnalysisEditor(QWidget):
         self.spin_n_sigma.setValue(5)
         self.spin_n_sigma.valueChanged.connect(self.auto_commit_current_form)
         struct_layout.addRow("N Sigma Bounds:", self.spin_n_sigma)
+
         
         self.txt_time_slice = QLineEdit()
         self.txt_time_slice.setText("[120:]")
         self.txt_time_slice.textChanged.connect(self.auto_commit_current_form)
         struct_layout.addRow("Time Slice Filter:", self.txt_time_slice)
+
+        # Added Resync Option (Boolean)
+        self.chk_resync = QCheckBox()
+        self.chk_resync.setChecked(True)
+        self.chk_resync.stateChanged.connect(self.auto_commit_current_form)
+        struct_layout.addRow("Fix sigma/error desync:", self.chk_resync)
+
+        # Added Smoothing Option (Int)
+        self.spin_smoothing = QSpinBox()
+        self.spin_smoothing.setRange(1, 1000)
+        self.spin_smoothing.setValue(1)
+        self.spin_smoothing.valueChanged.connect(self.auto_commit_current_form)
+        struct_layout.addRow("Smoothing Window:", self.spin_smoothing)
         form_container.addLayout(struct_layout)
         
         # Sub-lists: Variables & Plots side by side
@@ -1212,6 +1224,8 @@ class AnalysisEditor(QWidget):
         return {
             "direction": self.combo_direction.currentText(),
             "n_sigma": self.spin_n_sigma.value(),
+            "resync": self.chk_resync.isChecked(),
+            "smoothing": self.spin_smoothing.value(),
             "timeSlice": self.txt_time_slice.text().strip(),
             "vars": selected_vars,
             "plots": selected_plots,
@@ -1221,17 +1235,21 @@ class AnalysisEditor(QWidget):
     def load_test_case_to_form(self, name: str):
         self.param_group.setTitle(f"TestCase Parameters [{name}]")
         state = self.controller.test_case_states.get(name, {
-            "direction": "merge", "n_sigma": 5, "timeSlice": "[120:]", "vars": [], "plots": [], "listInputScen": []
+            "direction": "merge", "n_sigma": 5, "resync": False, "smoothing": 0, "timeSlice": "[120:]", "vars": [], "plots": [], "listInputScen": []
         })
         
         self.combo_direction.blockSignals(True)
         self.spin_n_sigma.blockSignals(True)
+        self.chk_resync.blockSignals(True)
+        self.spin_smoothing.blockSignals(True)
         self.txt_time_slice.blockSignals(True)
         self.list_vars.blockSignals(True)
         self.list_plots.blockSignals(True)
         
         self.combo_direction.setCurrentText(state.get("direction", "merge"))
         self.spin_n_sigma.setValue(state.get("n_sigma", 5))
+        self.chk_resync.setChecked(state.get("resync", False))
+        self.spin_smoothing.setValue(state.get("smoothing", 0))
         self.txt_time_slice.setText(state.get("timeSlice", "[120:]"))
         
         for i in range(self.list_vars.count()):
@@ -1247,6 +1265,8 @@ class AnalysisEditor(QWidget):
         
         self.combo_direction.blockSignals(False)
         self.spin_n_sigma.blockSignals(False)
+        self.chk_resync.blockSignals(False)
+        self.spin_smoothing.blockSignals(False)
         self.txt_time_slice.blockSignals(False)
         self.list_vars.blockSignals(False)
         self.list_plots.blockSignals(False)
@@ -1483,9 +1503,9 @@ class SuiteConfigEditor(QWidget):
         actions_layout.addWidget(self.btn_save)
         
         right_group_layout.addLayout(actions_layout)
-        self.gendi_editor = InlineXMLEditor("GenDi Parameters", "gendi_params", self.main_controller)
+        self.gendi_editor = InlineXMLEditor("GenDi Parameters", "gendi_params", self.main_controller, "gendi")
         self.main_controller.gendi_editor = self.gendi_editor
-        self.postpro_editor = InlineXMLEditor("PostPro Parameters", "postpro_params", self.main_controller)
+        self.postpro_editor = InlineXMLEditor("PostPro Parameters", "postpro_params", self.main_controller, "postpro")
         self.main_controller.postpro_editor = self.postpro_editor
         split_layout.addWidget(self.right_group, stretch=10)
         right_panel.addLayout(split_layout)
@@ -1668,57 +1688,33 @@ class SuiteConfigEditor(QWidget):
         current_item = self.scen_list_widget.currentItem()
 
         if not current_item:
-            QMessageBox.warning(
-                self,
-                "No Selection",
-                "Select a scenario configuration block to output."
-            )
+            QMessageBox.warning(self, "No Selection", "Select a scenario configuration block to output.")
             return
 
         name = current_item.text()
 
         state = self.controller.scenario_states.get(
-            name,
-            {
-                "common_options": {
-                    "n": 1
-                },
-                "custom_options": {}
-            }
-        )
+            name, 
+            {"common_options": {"n": 1}, "custom_options": {}})
 
         file_payload = {
             "scenario_name": name,
-            "common_options": state.get(
-                "common_options",
-                {
-                    "n": 1
-                }
-            ),
-            "custom_options": state.get(
-                "custom_options",
-                {}
-            )
+            "common_options": state.get("common_options", {"n": 1}),
+            "custom_options": state.get("custom_options", {})
         }
 
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Export Scenario JSON File",
             f"{name}.scen.json",
-            "Scenario Config (*.json)"
-        )
+            "Scenario Config (*.json)")
 
         if path:
             with open(path, 'w') as f:
                 json.dump(file_payload, f, indent=2)
 
     def handle_import_scen_file(self):
-        path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Import Scenario JSON File",
-            "",
-            "Scenario Config (*.json)"
-        )
+        path, _ = QFileDialog.getOpenFileName(self, "Import Scenario JSON File", "", "Scenario Config (*.json)")
 
         if not path:
             return
@@ -1727,47 +1723,17 @@ class SuiteConfigEditor(QWidget):
             with open(path, 'r') as f:
                 file_payload = json.load(f)
 
-            name = file_payload.get(
-                "scenario_name",
-                "Imported_Scenario"
-            )
-
+            name = file_payload.get("scenario_name", "Imported_Scenario")
             # New format
-            if "common_options" in file_payload or "custom_options" in file_payload:
-                state = {
-                    "common_options": file_payload.get(
-                        "common_options",
-                        {
-                            "n": 1
-                        }
-                    ),
-                    "custom_options": file_payload.get(
-                        "custom_options",
-                        {}
-                    )
-                }
-
-            # Backwards compatibility with old "parameters" format
-            else:
-                state = {
-                    "common_options": {
-                        "n": 1
-                    },
-                    "custom_options": file_payload.get(
-                        "parameters",
-                        {}
-                    )
-                }
+            state = {"common_options": file_payload.get("common_options"), 
+                     "custom_options": file_payload.get("custom_options")}
 
             if name in self.get_scenarios_callback():
                 name = f"{name}_Imported"
 
             self.controller.scenario_states[name] = state
-
             self.add_scenario_callback(name)
-
             self.refresh_list()
-
             QMessageBox.information(
                 self,
                 "Success",
@@ -1859,7 +1825,11 @@ import xml.etree.ElementTree as ET
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QPlainTextEdit, QLabel, QMessageBox
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtCore import QRegularExpression, Qt
-
+from typing import TYPE_CHECKING
+from xmldiff import main as diff
+import json
+if TYPE_CHECKING:
+    from controllers.main_controller import Controller
 class XMLHighlighter(QSyntaxHighlighter):
     """A lightweight, clean regex-based XML syntax highlighter."""
     def __init__(self, parent):
@@ -1897,12 +1867,13 @@ class XMLHighlighter(QSyntaxHighlighter):
 
 
 class InlineXMLEditor(QWidget):
-    def __init__(self, title, file_key, controller, parent=None):
+    def __init__(self, title, file_key, controller: Controller, mode, parent=None):
         super().__init__(parent)
         self.title = title
         self.file_key = file_key
         self.controller = controller
         self.current_file_path = None
+        self.mode = mode
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
@@ -1940,8 +1911,9 @@ class InlineXMLEditor(QWidget):
         self.lbl_status.setText(f"<b>{self.title}:</b> Editing <code>{os.path.basename(path)}</code>")
 
         try:
-            with open(path, 'r') as f:
-                content = f.read()
+            with open(path, 'rb') as f:
+                xml_bytes = f.read()
+            content = self.apply_selected_option(xml_bytes)
             self.editor.setPlainText(content)
         except Exception as e:
             self.editor.setPlainText(f"Error loading file: {e}")
@@ -1964,6 +1936,90 @@ class InlineXMLEditor(QWidget):
             return
         
         return xml_text
+
+    def apply_selected_option(self, xml_bytes):
+        with open(os.path.join(self.controller.current_project_path, 'options', self.controller.selected_option + '.opt.json'), encoding='utf-8') as f:
+            opt_kw = json.load(f)
+        return diff.patch_text(opt_kw[f"{self.mode}_diff"], xml_bytes)
+================================================================================
+FILE: gui\terminal.py
+================================================================================
+
+from PySide6.QtWidgets import QMainWindow, QPlainTextEdit, QTabWidget
+from PySide6.QtCore import QProcess, QByteArray, QTimer
+
+class TerminalWindow(QMainWindow):
+    def __init__(self, process: QProcess):
+        super().__init__()
+        self.setWindowTitle("Multi-Tab Real-Time Terminal")
+        self.resize(750, 500)
+
+        self.tabs = QTabWidget()
+        
+        terminal_style = """
+            QPlainTextEdit {
+                background-color: #1e1e1e;
+                color: #d4d4d4;
+                font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+                font-size: 13px;
+                border: 1px solid #3c3c3c;
+                border-radius: 4px;
+            }
+        """
+
+        self.term_stdout = QPlainTextEdit()
+        self.term_stdout.setReadOnly(True)
+        self.term_stdout.setStyleSheet(terminal_style)
+
+        self.term_stderr = QPlainTextEdit()
+        self.term_stderr.setReadOnly(True)
+        self.term_stderr.setStyleSheet(terminal_style)
+
+        self.term_both = QPlainTextEdit()
+        self.term_both.setReadOnly(True)
+        self.term_both.setStyleSheet(terminal_style)
+
+        self.tabs.addTab(self.term_both, "Output Stream")
+        self.tabs.addTab(self.term_stdout, "Stdout")
+        self.tabs.addTab(self.term_stderr, "Stderr")
+
+        self.setCentralWidget(self.tabs)
+
+        self.process = process
+        self.process.readyReadStandardOutput.connect(self.handle_stdout)
+        self.process.readyReadStandardError.connect(self.handle_stderr)
+        self.process.finished.connect(self.process_finished)
+        
+    def process_finished(self, exit_code, exit_status):
+        finished_msg = f"\n[System]: Test Execution finished (Exit code: {exit_code}). Closing window..."
+        self.term_both.appendPlainText(finished_msg)
+        self.term_stdout.appendPlainText(finished_msg)
+                
+        QTimer.singleShot(2000, self.close)
+    
+    def handle_stdout(self):
+        data: QByteArray = self.process.readAllStandardOutput()
+        text = data.data().decode("utf-8", errors="replace") #type: ignore
+        
+        self.term_stdout.insertPlainText(text)
+        self.scroll_to_bottom(self.term_stdout)
+
+        self.term_both.insertPlainText(text)
+        self.scroll_to_bottom(self.term_both)
+
+    def handle_stderr(self):
+        data: QByteArray = self.process.readAllStandardError()
+        text = data.data().decode("utf-8", errors="replace") #type: ignore
+        
+        self.term_stderr.insertPlainText(text)
+        self.scroll_to_bottom(self.term_stderr)
+
+        self.term_both.appendHtml(f"<span style='color: #f44336;'>{text}</span>")
+        self.scroll_to_bottom(self.term_both)
+
+    def scroll_to_bottom(self, terminal_widget):
+        scrollbar = terminal_widget.verticalScrollBar()
+        scrollbar.setValue(scrollbar.maximum())
 ================================================================================
 FILE: linker\params_xml_helper.py
 ================================================================================
@@ -2092,6 +2148,7 @@ FILE: linker\tapih_interface.py
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
+from PySide6.QtCore import QProcess, QProcessEnvironment
 import linker.params_xml_helper as params
 from xmldiff import main as diff
 from os import path as op, mkdir, environ
@@ -2126,10 +2183,16 @@ class TapihInterface:
         self.gen_scenarios()
         self.gen_TC_py()
     
-    def run(self):
-        env = environ.copy()
-        env["PYTHONPATH"] = self.controller.hipat_home
-        subprocess.run(['tapih', 'run', op.join(self.proj_path, 'results'), self.tapih_path], env=env) 
+    def run(self, process: QProcess):
+        tapih_command = "tapih run {results} {data}".format(results=op.join(self.proj_path, 'results'), data=self.tapih_path)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("PYTHONPATH", self.controller.hipat_home)
+        process.setProcessEnvironment(env)
+
+        program = "cmd.exe"
+        args = ["/c", "start", "/wait", "HiPAT Runner", "cmd", "/c", tapih_command]
+
+        process.start(program, args)
     
     def gen_params_xml(self, skip):
         tree = params.load_config(self.params_xml)
@@ -2248,33 +2311,33 @@ if __name__ == "__main__":
     window.show()
     sys.exit(app.exec())
 ================================================================================
-FILE: tapih\batchs\proj\Scenarios\TS_scenario.py
+FILE: tapih\batchs\project\Scenarios\TS_correlated_noise.py
 ================================================================================
 
 from tapih import scen
 from backend.ScenGenerator import ScenGenerator
 
-class TS_scenario(scen.ScenPPins):
+class TS_correlated_noise(scen.ScenPPins):
     def __init__(self, **kw):
         super().__init__(**kw)
         ScenGenerator(self, 
         active_input_stream="log_txt", 
         inputFile=r"C:/Users/robin.eriksson/Documents/Formation/Tapih Intro/MonteCarlo/data/A7_042026/log.txt", 
-        gendi_params=r"C:/Users/robin.eriksson/Documents/HiPAT/projects/proj\scenarios\gendi_params_scenario.xml",
-        postpro_params=r"C:/Users/robin.eriksson/Documents/HiPAT/projects/proj\scenarios\postpro_params_scenario.xml", 
-        common_kw={'n': 10})
+        gendi_params=r"C:/Users/robin.eriksson/Documents/HiPAT/projects/project\scenarios\gendi_params_correlated_noise.xml",
+        postpro_params=r"C:/Users/robin.eriksson/Documents/HiPAT/projects/project\scenarios\postpro_params_correlated_noise.xml", 
+        common_kw={'n': 1})
 
 ================================================================================
-FILE: tapih\batchs\proj\TestCases\TC_test_case_1.py
+FILE: tapih\batchs\project\TestCases\TC_new_test_case.py
 ================================================================================
 
 from tapih import tc
 from backend.TestCaseGenerator import TestCaseGenerator
-class TC_test_case_1(tc.TcConfig):
+class TC_new_test_case(tc.TcConfig):
     def __init__(self, **kw):
         super().__init__(**kw)
         TestCaseGenerator(self, 
-                        **{'direction': 'forward', 'n_sigma': 3, 'timeSlice': '[120:6500]', 'vars': ['latitude', 'longitude', 'altitude', 'heading', 'roll', 'pitch', 'speedNorth', 'speedEast', 'speedVertical'], 'plots': ['NEES', 'PSigma', 'RMSSigma'], 'listInputScen': ['scenario']}
+                        **{'direction': 'merge', 'n_sigma': 5, 'timeSlice': '[120:]', 'vars': ['altitude'], 'plots': ['NEES'], 'listInputScen': ['correlated_noise']}
                         ).gen_testCase()
 
 ================================================================================

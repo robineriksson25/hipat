@@ -3,7 +3,11 @@ import xml.etree.ElementTree as ET
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QPlainTextEdit, QLabel, QMessageBox
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtCore import QRegularExpression, Qt
-
+from typing import TYPE_CHECKING
+from xmldiff import main as diff
+import json
+if TYPE_CHECKING:
+    from controllers.main_controller import Controller
 class XMLHighlighter(QSyntaxHighlighter):
     """A lightweight, clean regex-based XML syntax highlighter."""
     def __init__(self, parent):
@@ -41,12 +45,13 @@ class XMLHighlighter(QSyntaxHighlighter):
 
 
 class InlineXMLEditor(QWidget):
-    def __init__(self, title, file_key, controller, parent=None):
+    def __init__(self, title, file_key, controller: Controller, mode, parent=None):
         super().__init__(parent)
         self.title = title
         self.file_key = file_key
         self.controller = controller
         self.current_file_path = None
+        self.mode = mode
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 5, 5, 5)
@@ -84,8 +89,9 @@ class InlineXMLEditor(QWidget):
         self.lbl_status.setText(f"<b>{self.title}:</b> Editing <code>{os.path.basename(path)}</code>")
 
         try:
-            with open(path, 'r') as f:
-                content = f.read()
+            with open(path, 'rb') as f:
+                xml_bytes = f.read()
+            content = self.apply_selected_option(xml_bytes)
             self.editor.setPlainText(content)
         except Exception as e:
             self.editor.setPlainText(f"Error loading file: {e}")
@@ -108,3 +114,8 @@ class InlineXMLEditor(QWidget):
             return
         
         return xml_text
+
+    def apply_selected_option(self, xml_bytes):
+        with open(os.path.join(self.controller.current_project_path, 'options', self.controller.selected_option + '.opt.json'), encoding='utf-8') as f:
+            opt_kw = json.load(f)
+        return diff.patch_text(opt_kw[f"{self.mode}_diff"], xml_bytes)

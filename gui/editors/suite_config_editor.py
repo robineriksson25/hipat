@@ -133,9 +133,9 @@ class SuiteConfigEditor(QWidget):
         actions_layout.addWidget(self.btn_save)
         
         right_group_layout.addLayout(actions_layout)
-        self.gendi_editor = InlineXMLEditor("GenDi Parameters", "gendi_params", self.main_controller)
+        self.gendi_editor = InlineXMLEditor("GenDi Parameters", "gendi_params", self.main_controller, "gendi")
         self.main_controller.gendi_editor = self.gendi_editor
-        self.postpro_editor = InlineXMLEditor("PostPro Parameters", "postpro_params", self.main_controller)
+        self.postpro_editor = InlineXMLEditor("PostPro Parameters", "postpro_params", self.main_controller, "postpro")
         self.main_controller.postpro_editor = self.postpro_editor
         split_layout.addWidget(self.right_group, stretch=10)
         right_panel.addLayout(split_layout)
