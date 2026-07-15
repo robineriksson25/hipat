@@ -1,0 +1,295 @@
+import json
+import os
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit, QComboBox,
+    QListWidget, QGroupBox, QFormLayout, QSpinBox, QMessageBox, QAbstractItemView, QFileDialog
+)
+from controllers.main_controller import Controller
+from backend.variables import VAR_DEFS_PVA
+from backend.plotters import PlotType
+
+class AnalysisEditor(QWidget):
+    def __init__(self, main_controller: Controller):
+        super().__init__()
+        self.main_controller = main_controller
+        self.controller = main_controller.analysisController
+        self.get_scenarios_callback = self.main_controller.fetch_scenarios
+        self.inject_scenario_callback = self.main_controller.register_scenario
+        
+        main_layout = QHBoxLayout(self)
+        
+        # LEFT COLUMN: Test Case Workspace Registry
+        left_panel = QVBoxLayout()
+        create_group = QGroupBox("Test Case Manager")
+        create_layout = QVBoxLayout(create_group)
+        create_layout.addWidget(QLabel("New Test Case Name:"))
+        self.txt_tc_name = QLineEdit()
+        self.txt_tc_name.setPlaceholderText("e.g., Accuracy_Assessment_v1")
+        create_layout.addWidget(self.txt_tc_name)
+        
+        btn_create = QPushButton("Save Test Case")
+        btn_create.setStyleSheet("background-color: #9673a6; color: white; font-weight: bold; padding: 6px;")
+        btn_create.clicked.connect(self.handle_create_test_case)
+        create_layout.addWidget(btn_create)
+        left_panel.addWidget(create_group)
+        
+        list_group = QGroupBox("Active Workspace Registry")
+        list_layout = QVBoxLayout(list_group)
+        self.tc_list_widget = QListWidget()
+        self.tc_list_widget.itemClicked.connect(self.handle_tc_item_clicked)
+        list_layout.addWidget(self.tc_list_widget)
+        
+        file_actions_layout = QHBoxLayout()
+        btn_import_tc = QPushButton("Import Test Case JSON")
+        btn_import_tc.clicked.connect(self.handle_import_tc_file)
+        btn_export_tc = QPushButton("Export Selected JSON")
+        btn_export_tc.clicked.connect(self.handle_export_tc_file)
+        file_actions_layout.addWidget(btn_import_tc)
+        file_actions_layout.addWidget(btn_export_tc)
+        list_layout.addLayout(file_actions_layout)
+        left_panel.addWidget(list_group)
+        
+        main_layout.addLayout(left_panel, stretch=1)
+        
+        # RIGHT COLUMN: Param Configuration Form
+        right_panel = QVBoxLayout()
+        self.param_group = QGroupBox("TestCase Operational Parameters [No Test Case Selected]")
+        form_container = QVBoxLayout(self.param_group)
+        
+        # Structural variables
+        struct_layout = QFormLayout()
+        self.combo_direction = QComboBox()
+        self.combo_direction.addItems(["merge", "forward", "backward"])
+        self.combo_direction.currentIndexChanged.connect(self.auto_commit_current_form)
+        struct_layout.addRow("Direction:", self.combo_direction)
+        
+        self.spin_n_sigma = QSpinBox()
+        self.spin_n_sigma.setRange(1, 20)
+        self.spin_n_sigma.setValue(5)
+        self.spin_n_sigma.valueChanged.connect(self.auto_commit_current_form)
+        struct_layout.addRow("N Sigma Bounds:", self.spin_n_sigma)
+        
+        self.txt_time_slice = QLineEdit()
+        self.txt_time_slice.setText("[120:]")
+        self.txt_time_slice.textChanged.connect(self.auto_commit_current_form)
+        struct_layout.addRow("Time Slice Filter:", self.txt_time_slice)
+        form_container.addLayout(struct_layout)
+        
+        # Sub-lists: Variables & Plots side by side
+        lists_layout = QHBoxLayout()
+        
+        var_group = QGroupBox("Variables")
+        var_layout = QVBoxLayout(var_group)
+        self.list_vars = QListWidget()
+        self.list_vars.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        for var_item in VAR_DEFS_PVA.keys():
+            self.list_vars.addItem(var_item)
+        self.list_vars.itemSelectionChanged.connect(self.auto_commit_current_form)
+        var_layout.addWidget(self.list_vars)
+        lists_layout.addWidget(var_group)
+        
+        plot_group = QGroupBox("Plot Types")
+        plot_layout = QVBoxLayout(plot_group)
+        self.list_plots = QListWidget()
+        self.list_plots.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        for plot_item in [plot.value for plot in PlotType]:
+            self.list_plots.addItem(plot_item)
+        self.list_plots.itemSelectionChanged.connect(self.auto_commit_current_form)
+        plot_layout.addWidget(self.list_plots)
+        lists_layout.addWidget(plot_group)
+        
+        form_container.addLayout(lists_layout)
+        
+        # Linked Input Scenario assignment framework 
+        scen_link_group = QGroupBox("Linked Input Scenarios Assignment")
+        scen_link_layout = QHBoxLayout(scen_link_group)
+        
+        avail_layout = QVBoxLayout()
+        avail_layout.addWidget(QLabel("Available Workspace Scenarios:"))
+        self.import_list_widget = QListWidget()
+        self.import_list_widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        avail_layout.addWidget(self.import_list_widget)
+        btn_import = QPushButton("Add to Test Case ➡️")
+        btn_import.setStyleSheet("background-color: #6c8ebf; color: white; font-weight: bold; padding: 4px;")
+        btn_import.clicked.connect(self.handle_import)
+        avail_layout.addWidget(btn_import)
+        scen_link_layout.addLayout(avail_layout)
+        
+        used_layout = QVBoxLayout()
+        used_layout.addWidget(QLabel("Input Scenarios Used by Test:"))
+        self.active_scenarios_list = QListWidget()
+        self.active_scenarios_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        used_layout.addWidget(self.active_scenarios_list)
+        btn_remove = QPushButton("⬅️ Remove Selected")
+        btn_remove.setStyleSheet("background-color: #d9534f; color: white; font-weight: bold; padding: 4px;")
+        btn_remove.clicked.connect(self.handle_remove)
+        used_layout.addWidget(btn_remove)
+        scen_link_layout.addLayout(used_layout)
+        
+        form_container.addWidget(scen_link_group)
+        
+        right_panel.addWidget(self.param_group)
+        main_layout.addLayout(right_panel, stretch=3)
+        
+        self.refresh_available_scenarios()
+        self.refresh_tc_list()
+
+    def handle_create_test_case(self):
+        name = self.txt_tc_name.text().strip().replace(" ", "_")
+        if not name: return
+        if name in self.controller.test_case_states:
+            QMessageBox.warning(self, "Duplicate Name", f"'{name}' already exists in registry.")
+            return
+            
+        self.controller.test_case_states[name] = self.get_form_state()
+        self.txt_tc_name.clear()
+        self.refresh_tc_list()
+        
+        for i in range(self.tc_list_widget.count()):
+            if self.tc_list_widget.item(i).text() == name:
+                self.tc_list_widget.setCurrentRow(i)
+                self.load_test_case_to_form(name)
+                break
+
+    def handle_tc_item_clicked(self, item):
+        self.load_test_case_to_form(item.text())
+
+    def get_form_state(self) -> dict:
+        selected_vars = [item.text() for item in self.list_vars.selectedItems()]
+        selected_plots = [item.text() for item in self.list_plots.selectedItems()]
+        selected_scenarios = [self.active_scenarios_list.item(i).text() for i in range(self.active_scenarios_list.count())]
+        return {
+            "direction": self.combo_direction.currentText(),
+            "n_sigma": self.spin_n_sigma.value(),
+            "timeSlice": self.txt_time_slice.text().strip(),
+            "vars": selected_vars,
+            "plots": selected_plots,
+            "listInputScen": selected_scenarios
+        }
+
+    def load_test_case_to_form(self, name: str):
+        self.param_group.setTitle(f"TestCase Parameters [{name}]")
+        state = self.controller.test_case_states.get(name, {
+            "direction": "merge", "n_sigma": 5, "timeSlice": "[120:]", "vars": [], "plots": [], "listInputScen": []
+        })
+        
+        self.combo_direction.blockSignals(True)
+        self.spin_n_sigma.blockSignals(True)
+        self.txt_time_slice.blockSignals(True)
+        self.list_vars.blockSignals(True)
+        self.list_plots.blockSignals(True)
+        
+        self.combo_direction.setCurrentText(state.get("direction", "merge"))
+        self.spin_n_sigma.setValue(state.get("n_sigma", 5))
+        self.txt_time_slice.setText(state.get("timeSlice", "[120:]"))
+        
+        for i in range(self.list_vars.count()):
+            item = self.list_vars.item(i)
+            item.setSelected(item.text() in state.get("vars", []))
+            
+        for i in range(self.list_plots.count()):
+            item = self.list_plots.item(i)
+            item.setSelected(item.text() in state.get("plots", []))
+            
+        self.active_scenarios_list.clear()
+        self.active_scenarios_list.addItems(state.get("listInputScen", []))
+        
+        self.combo_direction.blockSignals(False)
+        self.spin_n_sigma.blockSignals(False)
+        self.txt_time_slice.blockSignals(False)
+        self.list_vars.blockSignals(False)
+        self.list_plots.blockSignals(False)
+
+    def auto_commit_current_form(self):
+        current_item = self.tc_list_widget.currentItem()
+        if current_item:
+            name = current_item.text()
+            self.controller.test_case_states[name] = self.get_form_state()
+
+    def refresh_available_scenarios(self):
+        self.import_list_widget.clear()
+        self.import_list_widget.addItems(self.get_scenarios_callback())
+
+    def handle_import(self):
+        for item in self.import_list_widget.selectedItems():
+            scen_name = item.text()
+            existing = [self.active_scenarios_list.item(i).text() for i in range(self.active_scenarios_list.count())]
+            if scen_name not in existing:
+                self.active_scenarios_list.addItem(scen_name)
+        self.auto_commit_current_form()
+
+    def handle_remove(self):
+        for item in reversed(self.active_scenarios_list.selectedItems()):
+            self.active_scenarios_list.takeItem(self.active_scenarios_list.row(item))
+        self.auto_commit_current_form()
+
+    def handle_export_tc_file(self):
+        current_item = self.tc_list_widget.currentItem()
+        if not current_item:
+            QMessageBox.warning(self, "No Selection", "Select a test case from the registry to export.")
+            return
+        name = current_item.text()
+        state = self.controller.test_case_states.get(name, self.get_form_state())
+        path, _ = QFileDialog.getSaveFileName(self, "Export Test Case JSON File", f"{name}.tc.json", "Test Case Config (*.json)")
+        if path:
+            with open(path, 'w') as f:
+                json.dump(state, f, indent=2)
+
+    def handle_import_tc_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Import Test Case JSON File", "", "Test Case Config (*.json)")
+        if not path: return
+        try:
+            with open(path, 'r') as f:
+                state = json.load(f)
+            
+            base_name = os.path.basename(path).split('.')[0]
+            name = base_name or "Imported_TestCase"
+            if name in self.controller.test_case_states:
+                name = f"{name}_Imported"
+                
+            imported_scenarios = state.get("listInputScen", [])
+            workspace_scenarios = self.get_scenarios_callback()
+            resolved_missing = []
+            
+            for scen in imported_scenarios:
+                if scen not in workspace_scenarios:
+                    resolved_missing.append(scen)
+                    if self.inject_scenario_callback:
+                        self.inject_scenario_callback(scen)
+            
+            self.controller.test_case_states[name] = state
+            self.refresh_tc_list()
+            
+            for i in range(self.tc_list_widget.count()):
+                if self.tc_list_widget.item(i).text() == name:
+                    self.tc_list_widget.setCurrentRow(i)
+                    self.load_test_case_to_form(name)
+                    break
+                    
+            if resolved_missing:
+                QMessageBox.information(self, "Dependencies Resolved", f"Notice: Missing scenarios added:\n{', '.join(resolved_missing)}")
+        except Exception as e:
+            QMessageBox.critical(self, "Parse Failure", f"Could not read test case file: {e}")
+
+    def refresh_tc_list(self):
+        current_selected = self.tc_list_widget.currentItem()
+        prev_name = current_selected.text() if current_selected else None
+        self.tc_list_widget.clear()
+        
+        all_tcs = list(self.controller.test_case_states.keys())
+        self.tc_list_widget.addItems(all_tcs)
+        
+        if prev_name and prev_name in all_tcs:
+            for i in range(self.tc_list_widget.count()):
+                if self.tc_list_widget.item(i).text() == prev_name:
+                    self.tc_list_widget.setCurrentRow(i)
+                    break
+        elif self.tc_list_widget.count() > 0:
+            self.tc_list_widget.setCurrentRow(0)
+            self.load_test_case_to_form(self.tc_list_widget.currentItem().text())
+
+    def sync_view_to_controller(self):
+        self.auto_commit_current_form()
+
+    def load_state_from_controller(self):
+        self.refresh_tc_list()

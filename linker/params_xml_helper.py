@@ -1,0 +1,117 @@
+import xml.etree.ElementTree as ET
+
+
+DEFAULT_SKIPS = {
+        "skipPPinsRun": "no", "skipXpfNavDiffRun": "no", 
+        "skipGenDiRun": "no", "skipXpf2pyRun": "no", "skipParamGen": "no"
+}
+
+def load_config(file_path):
+    """Parses the XML file and returns the tree object."""
+    return ET.parse(file_path)
+
+def save_config(tree, file_path):
+    if hasattr(ET, "indent"):
+        ET.indent(tree, space="    ")
+        
+    tree.write(file_path, encoding="iso-8859-1", xml_declaration=True)
+
+
+
+def add_batch(tree, batch_name, enabled="yes", skip_params=None):
+
+    root = tree.getroot()
+    batches_el = root.find("batches")
+    if batches_el is None:
+        batches_el = ET.SubElement(root, "batches")
+    
+    if batches_el.find(f"./batch[@name='{batch_name}']") is not None:
+        print(f"Warning: Batch '{batch_name}' already exists.")
+        return
+
+    attribs = {"name": batch_name, "enabled": enabled}
+    
+
+    if skip_params:
+        DEFAULT_SKIPS.update(skip_params)
+    attribs.update(DEFAULT_SKIPS)
+    
+    # Create the batch element and its structural <scenarios> child
+    new_batch = ET.SubElement(batches_el, "batch", attribs)
+    ET.SubElement(new_batch, "scenarios")
+    print(f"Successfully added batch: {batch_name}")
+
+
+# 2) Change scenarios in a given batch to match an inputted list
+def set_batch_scenarios(tree, batch_name, scenario_list):
+    """
+    Finds a batch by name, purges its old scenarios, and 
+    populates it with the list of scenario file names provided.
+    """
+    root = tree.getroot()
+    batch_el = root.find(f".//batch[@name='{batch_name}']")
+    
+    if batch_el is None:
+        print(f"Error: Batch '{batch_name}' not found.")
+        return
+        
+    scenarios_el = batch_el.find("scenarios")
+    if scenarios_el is None:
+        scenarios_el = ET.SubElement(batch_el, "scenarios")
+    else:
+        # Clear out existing <scen> tags safely
+        for old_scen in list(scenarios_el.findall("scen")):
+            scenarios_el.remove(old_scen)
+            
+    # Inject new scenarios
+    for file_name in scenario_list:
+        ET.SubElement(scenarios_el, "scen", file_name=file_name)
+    print(f"Updated scenarios for batch '{batch_name}'. Total: {len(scenario_list)}")
+
+
+# 3) Enable only the batch that is specified
+def enable_only_batch(tree, target_batch_name):
+    """
+    Iterates through all batches, switching the target batch to enabled='yes' 
+    while disabling ('no') all other batches.
+    """
+    root = tree.getroot()
+    all_batches = root.findall(".//batch")
+    
+    found = False
+    for batch in all_batches:
+        if batch.get("name") == target_batch_name:
+            batch.set("enabled", "yes")
+            found = True
+        else:
+            batch.set("enabled", "no")
+            
+    if not found:
+        print(f"Warning: Target batch '{target_batch_name}' was not found in the file to enable.")
+    else:
+        print(f"Isolated active execution state exclusively to: '{target_batch_name}'")
+
+
+# 4) Configure the skip* params for any batch
+def configure_batch_skips(tree, batch_name, skip_params, skip_all = False):
+    """
+    Modifies specific step-skipping attributes on an existing batch element.
+    skip_params: dict, e.g., {"skipPPinsRun": "yes"}
+    """
+    root = tree.getroot()
+    batch_el = root.find(f".//batch[@name='{batch_name}']")
+    
+    if batch_el is None:
+        print(f"Error: Batch '{batch_name}' not found.")
+        return
+    if skip_all:
+        for param_name, default_val in DEFAULT_SKIPS.items():
+            batch_el.set(param_name, "yes")
+    else:
+        for param_name, default_val in DEFAULT_SKIPS.items():
+            if (state_value := skip_params.get(param_name)) is not None and state_value != default_val:
+                batch_el.set(param_name, state_value)
+            else:
+                batch_el.set(param_name, default_val)
+    
+    print(f"Updated skip parameter directives for batch '{batch_name}'")
