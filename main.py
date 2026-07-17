@@ -4,7 +4,6 @@ from controllers.main_controller import Controller
 from windows.app import HiPATStudio
 from PySide6.QtWidgets import QApplication, QDialog
 import os
-from grab import concatenate_py_files
 
 if __name__ == "__main__":
     app = QApplication(sys.argv)
