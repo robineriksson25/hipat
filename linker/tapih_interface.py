@@ -1,14 +1,15 @@
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
-from PySide6.QtCore import QProcess, QProcessEnvironment
+import subprocess
+import os
 import linker.params_xml_helper as params
 from xmldiff import main as diff
-from os import path as op, mkdir, environ
-import subprocess
+from os import path as op, mkdir
 import json
 from numpy import random
-
+from shutil import rmtree
+from threading import Event
 rng = random.default_rng(seed = 0)
 
 class TapihInterface:
@@ -16,6 +17,7 @@ class TapihInterface:
         self.controller = controller
         self.proj_path = self.controller.current_project_path
         self.batch_name = op.basename(self.proj_path.rstrip("/\\"))
+        self.log_filepath = op.join(self.proj_path, 'results', 'tapih_results.log')
 
         self.hipat_home = self.controller.hipat_home
         self.tapih_path = op.join(self.hipat_home, 'tapih')
@@ -31,29 +33,43 @@ class TapihInterface:
         params.add_batch(tree, batch_name=self.batch_name, enabled="yes")
         params.save_config(tree, self.params_xml)
 
-    def config(self, skip):
-        self.gen_params_xml(skip)
+    def delete_project(self):
+        rmtree(self.batch_path)
+        tree = params.load_config(self.params_xml)
+        params.remove_batch(tree, self.batch_name)
+        params.save_config(tree, self.params_xml)
+        
+    def config(self, skips):
+        self.gen_params_xml(skips)
         self.gen_scenarios()
         self.gen_TC_py()
     
-    def run(self, process: QProcess):
-        tapih_command = "tapih run {results} {data}".format(results=op.join(self.proj_path, 'results'), data=self.tapih_path)
-        env = QProcessEnvironment.systemEnvironment()
-        env.insert("PYTHONPATH", self.controller.hipat_home)
-        process.setProcessEnvironment(env)
+    def run_detached(self) -> subprocess.Popen:
+        results_dir = op.join(self.proj_path, 'results')
+        data_dir = self.tapih_path
+        env = os.environ.copy()
+        env["PYTHONPATH"] = self.controller.hipat_home
 
-        program = "cmd.exe"
-        args = ["/c", "start", "/wait", "HiPAT Runner", "cmd", "/c", tapih_command]
+        log_fh = open(self.log_filepath, 'w')
 
-        process.start(program, args)
+        proc = subprocess.Popen(
+            ['tapih', 'run', results_dir, data_dir],
+            stdout=log_fh,
+            stderr=log_fh,
+            env=env,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
+            close_fds=True,
+        )
+        log_fh.close()
+        return proc
     
-    def gen_params_xml(self, skip):
+    def gen_params_xml(self, skips):
         tree = params.load_config(self.params_xml)
         target_scenarios = [f"TS_{scen_name}.py" for scen_name in self.controller.run_scens]
 
         params.set_batch_scenarios(tree, batch_name=self.batch_name, scenario_list=target_scenarios)
         params.enable_only_batch(tree, target_batch_name=self.batch_name)
-        params.configure_batch_skips(tree, batch_name=self.batch_name, skip_params={}, skip_all = skip)
+        params.configure_batch_skips(tree, batch_name=self.batch_name, skip_params=skips)
         params.save_config(tree, self.params_xml)
 
     def gen_scenarios(self):
@@ -83,22 +99,20 @@ class TapihInterface:
 
             scen_gendi = base_gendi
             scen_postpro = base_postpro
+            
             for opt_name, enabled in scen_kw["custom_options"].items():
                 if not enabled:
                     continue
-
                 with open(op.join(self.proj_path, 'options', opt_name + '.opt.json'), encoding='utf-8') as f:
                     opt_kw = json.load(f)
                 scen_gendi = diff.patch_text(opt_kw["gendi_diff"], scen_gendi)
                 scen_postpro = diff.patch_text(opt_kw["postpro_diff"], scen_postpro)
             
             gendi_new_path = op.join(self.proj_path, 'scenarios', f'gendi_params_{scen}.xml')
-            with open(gendi_new_path, 'wb') as f:
-                f.write(bytes(scen_gendi, encoding='utf-8')) #type: ignore
+            params.write_xml(gendi_new_path, scen_gendi)
 
             postpro_new_path = op.join(self.proj_path, 'scenarios', f'postpro_params_{scen}.xml')
-            with open(postpro_new_path, 'wb') as f:
-                f.write(bytes(scen_postpro, encoding='utf-8')) #type: ignore
+            params.write_xml(postpro_new_path, scen_postpro)
 
             with open(op.join(self.batch_path, 'Scenarios', f'TS_{scen}.py'), 'w', encoding='utf-8') as f:
                 f.write(f"""\

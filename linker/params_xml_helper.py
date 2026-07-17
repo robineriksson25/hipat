@@ -16,7 +16,12 @@ def save_config(tree, file_path):
         
     tree.write(file_path, encoding="iso-8859-1", xml_declaration=True)
 
-
+def write_xml(path: str, content):
+    with open(path, "wb") as f:
+        if isinstance(content, bytes):
+            f.write(content)
+        else:
+            f.write(content.encode("utf-8"))
 
 def add_batch(tree, batch_name, enabled="yes", skip_params=None):
 
@@ -41,6 +46,22 @@ def add_batch(tree, batch_name, enabled="yes", skip_params=None):
     ET.SubElement(new_batch, "scenarios")
     print(f"Successfully added batch: {batch_name}")
 
+def remove_batch(tree, batch_name):
+    root = tree.getroot()
+    batches_el = root.find("batches")
+
+    if batches_el is None:
+        print("No batches element found.")
+        return
+
+    batch_el = batches_el.find(f"./batch[@name='{batch_name}']")
+
+    if batch_el is None:
+        print(f"Warning: Batch '{batch_name}' does not exist.")
+        return
+
+    batches_el.remove(batch_el)
+    print(f"Successfully removed batch: {batch_name}")
 
 # 2) Change scenarios in a given batch to match an inputted list
 def set_batch_scenarios(tree, batch_name, scenario_list):
@@ -98,6 +119,9 @@ def configure_batch_skips(tree, batch_name, skip_params, skip_all = False):
     Modifies specific step-skipping attributes on an existing batch element.
     skip_params: dict, e.g., {"skipPPinsRun": "yes"}
     """
+    bool_map = {True: "yes", False: "no"}
+    skips = {k: bool_map[v] for k, v in skip_params.items() if k in DEFAULT_SKIPS}
+
     root = tree.getroot()
     batch_el = root.find(f".//batch[@name='{batch_name}']")
     
@@ -109,7 +133,7 @@ def configure_batch_skips(tree, batch_name, skip_params, skip_all = False):
             batch_el.set(param_name, "yes")
     else:
         for param_name, default_val in DEFAULT_SKIPS.items():
-            if (state_value := skip_params.get(param_name)) is not None and state_value != default_val:
+            if (state_value := skips.get(param_name)) is not None and state_value != default_val:
                 batch_el.set(param_name, state_value)
             else:
                 batch_el.set(param_name, default_val)

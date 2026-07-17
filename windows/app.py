@@ -1,21 +1,18 @@
 import os
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
-    QTabWidget, QLabel, QPushButton, QGroupBox, QFileDialog, QRadioButton, 
-    QButtonGroup, QLineEdit, QMessageBox, QTextBrowser, QListWidget, QAbstractItemView, QCheckBox, QSizePolicy
+    QTabWidget, QLabel, QPushButton, QGroupBox, QFileDialog, QRadioButton,
+    QButtonGroup, QLineEdit, QMessageBox, QTextBrowser, QListWidget, QAbstractItemView, QCheckBox,
 )
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QCloseEvent
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
-try:
-    from PySide6.QtPdf import QPdfDocument
-    from PySide6.QtPdfWidgets import QPdfView
-    PDF_SUPPORTED = True
-except ImportError:
-    PDF_SUPPORTED = False
 
 from gui.editors.suite_config_editor import SuiteConfigEditor
 from gui.editors.analysis_editor import AnalysisEditor
+from gui.execution_tab import ExecutionTab, PDF_SUPPORTED
 from pathlib import Path
 
 class HiPATStudio(QMainWindow):
@@ -24,55 +21,152 @@ class HiPATStudio(QMainWindow):
         self.controller = controller
         self.controller.app = self
 
-        self.update_window_title()
         self.resize(1300, 850)
 
         self.orange_style = "background-color: #ffe6cc; border: 1px solid #d79b00; font-weight: bold; padding: 6px; border-radius: 3px;"
         self.green_style = "background-color: #21ba45; color: white; font-weight: bold; font-size: 15px; padding: 12px; border-radius: 4px;"
 
+        self.autosave_timer = QTimer(self)
+        self.autosave_timer.timeout.connect(self.controller.save_project_payload)
+
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
-        
+
         self.tab_inputs = self.build_inputs_tab()
-        
-        # FIX: Pass the actual sub-controllers instead of descriptive string titles!
+
         self.tab_suite = SuiteConfigEditor(self.controller)
         self.tab_analysis = AnalysisEditor(self.controller)
-        
-        self.tab_execution = self.build_execution_tab()
+
+        self.execution_tab = ExecutionTab(self.controller)
 
         self.tabs.addTab(self.tab_inputs, "Dependencies")
         self.tabs.addTab(self.tab_suite, "Scenarios")
         self.tabs.addTab(self.tab_analysis, "Test Cases")
-        self.tabs.addTab(self.tab_execution, "Execution")
+        self.tabs.addTab(self.execution_tab, "Execution")
 
         self.tabs.currentChanged.connect(self.handle_tab_changed)
         self.create_menu_actions()
 
-        controller.save_vs_load()
-        self.tab_suite.refresh_list()
+        self._set_project_ui_enabled(False)
+        self.update_window_title()
 
     def update_window_title(self):
-            # Parse the directory name properly
+        if self.controller.has_project:
             folder_name = os.path.basename(self.controller.current_project_path.rstrip("/\\"))
             self.setWindowTitle(f"HiPAT - [{folder_name}]")
+        else:
+            self.setWindowTitle("HiPAT - [No Project]")
+
+    def _set_project_ui_enabled(self, enabled: bool):
+        for i in range(self.tabs.count()):
+            self.tabs.widget(i).setEnabled(enabled)
+
+    def on_project_loaded(self):
+        self._set_project_ui_enabled(True)
+        self.update_window_title()
+        self.tab_suite.refresh_list()
+        self.autosave_timer.start(30000)
+        self.controller.check_for_existing_run()
+
+    def on_project_closed(self):
+        self.autosave_timer.stop()
+        self._set_project_ui_enabled(False)
+        self.update_window_title()
+
+    def closeEvent(self, event: QCloseEvent):
+        if self.controller.test_running:
+            dialog = QMessageBox(self)
+            dialog.setWindowTitle("Test Running")
+            dialog.setText("A test is still running.")
+            dialog.setInformativeText(
+                "Would you like to keep it running in the background, or cancel it?"
+            )
+            btn_keep = dialog.addButton("Keep Running", QMessageBox.ButtonRole.AcceptRole)
+            btn_cancel = dialog.addButton("Cancel Test", QMessageBox.ButtonRole.DestructiveRole)
+            btn_back = dialog.addButton("Go Back", QMessageBox.ButtonRole.RejectRole)
+            dialog.setDefaultButton(btn_back)
+            dialog.exec()
+
+            clicked = dialog.clickedButton()
+            if clicked == btn_keep:
+                event.accept()
+            elif clicked == btn_cancel:
+                self.controller.kill_running_process()
+                event.accept()
+            else:
+                event.ignore()
+                return
+
+        if hasattr(self, 'execution_tab'):
+            self.execution_tab.pdf_cleanup()
+        super().closeEvent(event)
 
     def create_menu_actions(self):
         menu = self.menuBar().addMenu("&Project")
-        act_save = menu.addAction("💾 Save Master Project")
+
+        act_new = menu.addAction("New Project")
+        act_new.triggered.connect(self.handle_new_project)
+
+        act_open = menu.addAction("Open Project")
+        act_open.triggered.connect(self.handle_open_project)
+
+        menu.addSeparator()
+
+        act_save = menu.addAction("Save")
         act_save.setShortcut("Ctrl+S")
         act_save.triggered.connect(lambda: self.controller.save_project_payload())
-        
-        act_save_as = menu.addAction("📝 Save Project As...")
+
+        act_save_as = menu.addAction("Save As...")
         act_save_as.triggered.connect(self.handle_save_project_as)
 
+        menu.addSeparator()
+
+        act_delete = menu.addAction("Delete")
+        act_delete.triggered.connect(self.handle_delete_project)
+
+    def handle_new_project(self):
+        path = QFileDialog.getExistingDirectory(self, "Select New Project Folder")
+        if path:
+            self.controller.new_project(path)
+
+    def handle_open_project(self):
+        path = QFileDialog.getExistingDirectory(self, "Open Existing HiPAT Project Folder")
+        if path:
+            if not os.path.exists(os.path.join(path, "project.json")):
+                QMessageBox.warning(self, "Invalid Directory", "The selected folder does not contain a 'project.json' file.")
+                return
+            self.controller.open_project(path)
 
     def handle_save_project_as(self):
+        if not self.controller.has_project:
+            return
         path = QFileDialog.getExistingDirectory(self, "Select or Create an Empty Folder for Project Export Location")
         if path:
             self.controller.current_project_path = path
             self.update_window_title()
             self.controller.save_project_payload()
+
+    def handle_delete_project(self):
+        if not self.controller.has_project:
+            return
+        confirm = QMessageBox.question(
+            self, "Delete Project",
+            f"Are you sure you want to delete this project?\n\n{self.controller.current_project_path}",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+        self.execution_tab.pdf_cleanup()
+        try:
+            self.controller.delete_project()
+        except PermissionError as e:
+            QMessageBox.critical(
+                self,
+                "Error Deleting Project",
+                f"Could not delete project directory because a file is locked.\n\n"
+                f"Please ensure you have closed any external PDF viewers displaying "
+                f"the project report and try again.\n\n{e}"
+            )
 
     def build_inputs_tab(self) -> QWidget:
         page = QWidget()
@@ -189,88 +283,14 @@ class HiPATStudio(QMainWindow):
             line_edit.setText(file_path)
             self.controller.save_project_payload()
 
-    def build_execution_tab(self) -> QWidget:
-        page = QWidget()
-        layout = QHBoxLayout(page)
-        
-        # Selection layout for tracking test cases and scenario resolution
-        left_layout = QVBoxLayout()
-        
-        tc_group = QGroupBox("Select Test Cases to Run")
-        tc_lay = QVBoxLayout(tc_group)
-        self.execution_tc_list = QListWidget()
-        self.execution_tc_list.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
-        self.execution_tc_list.itemSelectionChanged.connect(self.handle_execution_selection_changed)
-        tc_lay.addWidget(self.execution_tc_list)
-        left_layout.addWidget(tc_group, stretch=1)
-        
-        layout.addLayout(left_layout, stretch = 1)
-        
-        command_layout = QHBoxLayout()
-        self.skipBox = QCheckBox("Enable Skips")
-
-        btn_run = QPushButton("Run")
-        btn_run.setStyleSheet(self.green_style)
-        btn_run.clicked.connect(self.controller.trigger_pipeline_run)
-        command_layout.addWidget(btn_run, stretch = 4)
-        command_layout.addWidget(self.skipBox, stretch=1)
-
-        left_layout.addLayout(command_layout, stretch=3)
-        self.report_group = QGroupBox("Report Preview")
-        preview_layout = QVBoxLayout(self.report_group)
-
-        if PDF_SUPPORTED:
-            self.pdf_document = QPdfDocument(self)
-            self.pdf_view = QPdfView(self)
-            self.pdf_view.setDocument(self.pdf_document)
-            self.pdf_view.setZoomMode(QPdfView.ZoomMode.FitToWidth)
-            self.pdf_view.setPageMode(QPdfView.PageMode.MultiPage)
-            preview_layout.addWidget(self.pdf_view)
-            self.show_pdf()
-        else:
-            self.fallback_browser = QTextBrowser()
-            self.fallback_browser.setHtml("<h3 style='text-align:center; margin-top:50px;'>Native PDF Module Missing</h3>")
-            preview_layout.addWidget(self.fallback_browser)
-
-        layout.addWidget(self.report_group, stretch=3)
-        return page
-
-    def show_pdf(self):
-        projPath = Path(self.controller.current_project_path)
-        results_dir = Path.joinpath(projPath, "results")
-        if not results_dir.exists():
-            return
-        subdir = next(d for d in results_dir.iterdir() if d.is_dir())
-
-        matches = list((subdir / "report").glob(f"ALIX_{projPath.name}.pdf"))
-
-        if len(matches) != 1:
-            raise RuntimeError(f"Expected one matching PDF, found {len(matches)}.")
-
-        target_pdf = matches[0]
-
-        if PDF_SUPPORTED:
-            self.pdf_document.load(str(target_pdf))
-        else:
-            QMessageBox.information(self, "Pipeline Run", f"File rendered outside browser framework context to:\n{target_pdf}")
-
     def handle_tab_changed(self, index: int):
             active_widget = self.tabs.widget(index)
             if isinstance(active_widget, AnalysisEditor):
                 active_widget.refresh_available_scenarios()
             elif isinstance(active_widget, SuiteConfigEditor):
                 active_widget.refresh_list()
-            elif index == 3: # Execution Tab UI Index Context
-                self.refresh_execution_tab_test_cases()
-
-    def refresh_execution_tab_test_cases(self):
-        self.execution_tc_list.clear()
-        tcs = self.controller.get_available_test_cases()
-        self.execution_tc_list.addItems(tcs)
-
-    def handle_execution_selection_changed(self):
-        selected_tcs = [item.text() for item in self.execution_tc_list.selectedItems()]
-        resolved_scens = self.controller.resolve_dependencies(selected_tcs)
+            elif isinstance(active_widget, ExecutionTab): # Execution Tab UI Index Context
+                self.execution_tab.refresh_test_cases()
 
     def update_on_load(self):
         self.txt_gendi_cmd.setText(self.controller.file_paths.get("gendi_command") or "")

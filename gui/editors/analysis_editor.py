@@ -29,7 +29,7 @@ class AnalysisEditor(QWidget):
         create_layout = QVBoxLayout(create_group)
         create_layout.addWidget(QLabel("New Test Case Name:"))
         self.txt_tc_name = QLineEdit()
-        self.txt_tc_name.setPlaceholderText("e.g., Accuracy_Assessment_v1")
+        self.txt_tc_name.setPlaceholderText("e.g., forward_smoothing")
         create_layout.addWidget(self.txt_tc_name)
         
         btn_create = QPushButton("Save Test Case")

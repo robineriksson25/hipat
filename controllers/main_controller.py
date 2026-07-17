@@ -1,26 +1,31 @@
-from windows.startup import HiPATStartupDialog
+from __future__ import annotations
 import os
 import json
-from PySide6.QtWidgets import QMessageBox, QApplication
-from PySide6.QtCore import QProcess
-import windows.app as ap
+import ctypes
+import ctypes.wintypes
+import subprocess
+from datetime import datetime
+from typing import TYPE_CHECKING
+from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QTimer
 from controllers.tab_controllers import ScenarioController, AnalysisController, OptionController, OptionHandler
 from gui.editors.xml_editor import InlineXMLEditor
 import linker.tapih_interface as tp
-from gui import terminal
+from shutil import rmtree
+
+if TYPE_CHECKING:
+    import windows.app as ap
+
 class Controller:
-    def __init__(self, launcher: HiPATStartupDialog, home: str):
+    def __init__(self, home: str):
         self.scenarioController = ScenarioController()
         self.analysisController = AnalysisController()
         self.optionController = OptionController()
         self.optionHandler = OptionHandler(self)
-        self.app : ap.HiPATStudio
-        self.launcher = launcher
+        self.app: ap.HiPATStudio
         self.hipat_home = home
-        self.current_project_path = launcher.project_path
-
-        self.tapih = tp.TapihInterface(self)
-
+        self.current_project_path = None
+        self.tapih = None
         self.data = {}
         self.workspace_scenarios = []
         self.active_input_stream = "log_txt"
@@ -29,14 +34,31 @@ class Controller:
         self.project_options = set()
         self.postpro_editor: InlineXMLEditor
         self.gendi_editor: InlineXMLEditor
-    
-    def save_vs_load(self):
-        if self.launcher.is_new:
-            self.workspace_scenarios = []
-            self.save_project_payload()
-            self.tapih.new_project()
-        else:
-            self.load_project_payload(self.current_project_path)
+        self.test_running = False
+        self.process = None
+
+    @property
+    def has_project(self) -> bool:
+        return self.current_project_path is not None
+
+    def new_project(self, path: str):
+        self.current_project_path = path
+        self.tapih = tp.TapihInterface(self)
+        self.workspace_scenarios = []
+        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params"]}
+        self.scenarioController.set_state({})
+        self.analysisController.set_state({})
+        self.optionController.set_state({})
+        self.project_options = set()
+        self.save_project_payload()
+        self.tapih.new_project()
+        self.app.on_project_loaded()
+
+    def open_project(self, path: str):
+        self.current_project_path = path
+        self.tapih = tp.TapihInterface(self)
+        self.load_project_payload(path)
+        self.app.on_project_loaded()
 
     def register_option(self, name: str):
             """Register a new option name."""
@@ -74,6 +96,9 @@ class Controller:
                 self.save_project_payload()
     
     def save_project_payload(self):
+        if not self.has_project:
+            return
+
         if hasattr(self, 'app') and self.app and hasattr(self.app, 'tab_analysis'):
             self.app.tab_analysis.sync_view_to_controller()
         
@@ -101,17 +126,9 @@ class Controller:
             scen_filename = f"{name}.scen.json"
             scen_filepath = os.path.join(scen_dir, scen_filename)
 
-            common_options = state.get(
-                "common_options",
-                {
-                    "n": 1
-                }
-            )
+            common_options = state.get("common_options", {"n": 1})
 
-            custom_options = state.get(
-                "custom_options",
-                {}
-            )
+            custom_options = state.get("custom_options", {})
 
             for option in self.project_options:
                 custom_options.setdefault(option, False)
@@ -137,7 +154,6 @@ class Controller:
                 json.dump(state_data, f, indent=2)
             test_case_paths[name] = os.path.join("testcases", tc_filename)
             
-        # Determine active selection hook
         active_tc = ""
         if hasattr(self, 'app') and self.app and hasattr(self.app, 'tab_analysis'):
             curr = self.app.tab_analysis.tc_list_widget.currentItem()
@@ -165,9 +181,7 @@ class Controller:
                 self.app.statusBar().showMessage(f"Project directory successfully updated: {self.current_project_path}", 3000)
         except Exception as e:
             return f"[ERROR] Could not write project index JSON: {e}"
-        
-        
-        
+         
     def load_project_payload(self, source_dir: str):
         main_json_path = os.path.join(source_dir, "project.json")
         if not os.path.exists(main_json_path):
@@ -249,6 +263,18 @@ class Controller:
         except Exception as e:
             QMessageBox.critical(self.app, "Read Error", f"Could not map target project contents:\n{str(e)}")
 
+    def delete_project(self):
+        rmtree(self.current_project_path)
+        self.tapih.delete_project()
+        self.current_project_path = None
+        self.tapih = None
+        self.workspace_scenarios = []
+        self.project_options = set()
+        self.scenarioController.set_state({})
+        self.analysisController.set_state({})
+        self.optionController.set_state({})
+        self.app.on_project_closed()
+
     def register_scenario(self, name: str):
         if name not in self.workspace_scenarios:
             self.workspace_scenarios.append(name)
@@ -266,6 +292,8 @@ class Controller:
         self.save_project_payload()
 
     def get_available_test_cases(self) -> list:
+        if not self.has_project:
+            return []
         tc_dir = os.path.join(self.current_project_path, "testcases")
         if not os.path.exists(tc_dir):
             return []
@@ -276,38 +304,140 @@ class Controller:
                 label = f[:-8] # Strip '.tc.json' suffix to extract raw label signature
                 tcs.append(label)
         return sorted(tcs)
-
-    def resolve_dependencies(self, selected_test_cases: list) -> list:
-        tc_dir = os.path.join(self.current_project_path, "testcases")
-        required_scenarios = set()
+    
+    def get_total_n_runs(self) -> int:
+        total_n = 0
+        suite_state = self.scenarioController.get_state()
         
-        for tc_label in selected_test_cases:
-            tc_filepath = os.path.join(tc_dir, f"{tc_label}.tc.json")
-            if os.path.exists(tc_filepath):
-                try:
-                    with open(tc_filepath, 'r') as f:
-                        tc_payload = json.load(f)
-                        scens = tc_payload.get("listInputScen", []) # Extract target input arrays
-                        for s in scens:
-                            required_scenarios.add(s)
-                except Exception:
-                    pass
-
-        return sorted(list(required_scenarios))
-
+        for scen_name in getattr(self, "run_scens", []):
+            if scen_name in suite_state:
+                scen_data = suite_state[scen_name]
+                common_opts = scen_data.get("common_options", {})
+                total_n += common_opts.get("n", 0)
+                
+        return total_n
+    
     def trigger_pipeline_run(self):
+            exec_tab = self.app.execution_tab
+
             self.save_project_payload()
-            
-            # Capture the variables right when the user clicks 'RUN TESTS'
-            self.run_tcs = [item.text() for item in self.app.execution_tc_list.selectedItems()]
-            self.run_scens = self.resolve_dependencies(self.run_tcs)
-            enable_skips = self.app.skipBox.isChecked()
-            # For validation / tracking:
+
+            self.run_tcs = [item.text() for item in exec_tab.execution_tc_list.selectedItems()]
+            self.run_scens = exec_tab.resolve_dependencies(self.run_tcs)
+            exec_options = exec_tab.get_exec_options()
             print(f"[EXECUTION] Target Test Cases: {self.run_tcs}")
             print(f"[EXECUTION] Target Required Scenarios: {self.run_scens}")
 
-            self.tapih.config(enable_skips)
-            self.process = QProcess()
-            self.process.finished.connect(self.app.show_pdf)
-            
-            self.tapih.run(self.process)
+            self.tapih.config(exec_options)
+            self.n_runs = self.get_total_n_runs()
+
+            self.process = self.tapih.run_detached()
+            self._write_run_state()
+            exec_tab.on_exec_start()
+            self._start_completion_poll()
+
+    def _run_state_path(self) -> str:
+        return os.path.join(self.current_project_path, 'results', '.hipat_run.json')
+
+    def _write_run_state(self):
+        os.makedirs(os.path.dirname(self._run_state_path()), exist_ok=True)
+        state = {
+            "pid": self.process.pid,
+            "start_time": datetime.now().isoformat(),
+            "n_runs": self.n_runs,
+            "log_filepath": self.tapih.log_filepath,
+        }
+        with open(self._run_state_path(), 'w') as f:
+            json.dump(state, f, indent=2)
+
+    def _clear_run_state(self):
+        path = self._run_state_path()
+        if os.path.exists(path):
+            os.remove(path)
+
+    def _start_completion_poll(self):
+        self._poll_timer = QTimer()
+        self._poll_timer.timeout.connect(self._check_process_done)
+        self._poll_timer.start(2000)
+
+    def _check_process_done(self):
+        if self.process.poll() is not None:
+            self._poll_timer.stop()
+            self._clear_run_state()
+            self.app.execution_tab.on_exec_finished()
+
+    def check_for_existing_run(self):
+        if not self.has_project:
+            return
+        state_path = self._run_state_path()
+        if not os.path.exists(state_path):
+            return
+
+        try:
+            with open(state_path, 'r') as f:
+                state = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            os.remove(state_path)
+            return
+
+        pid = state.get('pid')
+        if pid is None:
+            os.remove(state_path)
+            return
+
+        if self._is_pid_alive(pid):
+            self.n_runs = state['n_runs']
+            self.test_running = True
+            self._reconnect_pid = pid
+            self.process = None
+            self.app.execution_tab.on_exec_start(resume=True)
+            self._start_reconnected_poll(pid)
+        else:
+            os.remove(state_path)
+            self.app.execution_tab.show_pdf()
+            self.app.statusBar().showMessage("Background test run completed.", 5000)
+
+    def _start_reconnected_poll(self, pid: int):
+        self._poll_timer = QTimer()
+        self._poll_timer.timeout.connect(lambda: self._check_pid_done(pid))
+        self._poll_timer.start(2000)
+
+    def _check_pid_done(self, pid: int):
+        if not self._is_pid_alive(pid):
+            self._poll_timer.stop()
+            self._clear_run_state()
+            self.app.execution_tab.on_exec_finished()
+            self.app.execution_tab.show_pdf()
+
+    @staticmethod
+    def _is_pid_alive(pid: int) -> bool:
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        handle = ctypes.windll.kernel32.OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+        )
+        if not handle:
+            return False
+        exit_code = ctypes.wintypes.DWORD()
+        result = ctypes.windll.kernel32.GetExitCodeProcess(
+            handle, ctypes.byref(exit_code)
+        )
+        ctypes.windll.kernel32.CloseHandle(handle)
+        if not result:
+            return False
+        return exit_code.value == STILL_ACTIVE
+
+    def kill_running_process(self):
+        if self.process is not None:
+            self.process.terminate()
+        elif hasattr(self, '_reconnect_pid'):
+            PROCESS_TERMINATE = 0x0001
+            handle = ctypes.windll.kernel32.OpenProcess(
+                PROCESS_TERMINATE, False, self._reconnect_pid
+            )
+            if handle:
+                ctypes.windll.kernel32.TerminateProcess(handle, 1)
+                ctypes.windll.kernel32.CloseHandle(handle)
+        self._clear_run_state()
+        self.test_running = False
+

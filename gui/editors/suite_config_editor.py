@@ -41,7 +41,7 @@ class SuiteConfigEditor(QWidget):
         create_layout = QVBoxLayout(create_group)
         create_layout.addWidget(QLabel("New Scenario Name:"))
         self.txt_scen_name = QLineEdit()
-        self.txt_scen_name.setPlaceholderText("e.g., Nominal_Orbit_Run")
+        self.txt_scen_name.setPlaceholderText("e.g., Atlans_Corr_Noise")
         create_layout.addWidget(self.txt_scen_name)
         
         btn_create = QPushButton("Create Scenario Workspace")
