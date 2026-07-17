@@ -1,16 +1,20 @@
-from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, QGroupBox, QAbstractItemView, 
-                               QCheckBox, QPushButton, QTextBrowser, QMessageBox, QGridLayout, QFrame, QProgressBar, QLabel)
+from PySide6.QtWidgets import (QWidget, QHBoxLayout, QVBoxLayout, QListWidget, QGroupBox, QAbstractItemView,
+                               QCheckBox, QPushButton, QTextBrowser, QMessageBox, QGridLayout, QFrame, 
+                               QProgressBar, QLabel, QFileDialog) # Added QFileDialog here
 from PySide6.QtCore import Qt
 from pathlib import Path
-import json, os
+import json, os, shutil # Added shutil for copying files
+
 try:
     from PySide6.QtPdf import QPdfDocument
     from PySide6.QtPdfWidgets import QPdfView
     PDF_SUPPORTED = True
 except ImportError:
     PDF_SUPPORTED = False
+
 from controllers.main_controller import Controller
 from linker.monitor import Monitor
+
 class ExecutionTab(QWidget):
     def __init__(self, main_controller: Controller):
         super().__init__()
@@ -58,6 +62,13 @@ class ExecutionTab(QWidget):
         """)
         self.btn_run.clicked.connect(self.controller.trigger_pipeline_run)
 
+        self.btn_run_remote = QPushButton("Run Remote")
+        self.btn_run_remote.setStyleSheet("""
+            QPushButton { background-color: #2185d0; color: white; font-weight: bold; font-size: 15px; padding: 12px; border-radius: 4px; }
+            QPushButton:disabled { background-color: #a0a0a0; color: #d0d0d0; }
+        """)
+        self.btn_run_remote.clicked.connect(self.controller.trigger_remote_pipeline_run)
+
         self.btn_stop = QPushButton("Stop")
         self.btn_stop.setStyleSheet("""
             QPushButton { background-color: #db2828; color: white; font-weight: bold; font-size: 15px; padding: 12px; border-radius: 4px; }
@@ -66,8 +77,12 @@ class ExecutionTab(QWidget):
         self.btn_stop.clicked.connect(self.stop_execution)
         self.btn_stop.setEnabled(False)
 
+        self.btn_remote_config = QPushButton("Configure Remote...")
+        self.btn_remote_config.clicked.connect(self._open_remote_config)
+
         btn_layout = QHBoxLayout()
         btn_layout.addWidget(self.btn_run)
+        btn_layout.addWidget(self.btn_run_remote)
         btn_layout.addWidget(self.btn_stop)
 
         exec_control_layout.addWidget(tc_group)
@@ -75,6 +90,7 @@ class ExecutionTab(QWidget):
         exec_control_layout.addWidget(hline)
         exec_control_layout.addWidget(setall)
         exec_control_layout.addLayout(btn_layout)
+        exec_control_layout.addWidget(self.btn_remote_config)
         
         left_layout.addLayout(exec_control_layout)
         
@@ -126,6 +142,16 @@ class ExecutionTab(QWidget):
             self.fallback_browser.setHtml("<h3 style='text-align:center; margin-top:50px;'>Native PDF Module Missing</h3>")
             preview_layout.addWidget(self.fallback_browser)
 
+        # --- Added Download Button here ---
+        self.btn_download = QPushButton("Download PDF Report")
+        self.btn_download.setIcon(self.style().standardIcon(self.style().StandardPixmap.SP_DialogSaveButton))
+        self.btn_download.setStyleSheet("""
+            QPushButton { font-weight: bold; padding: 8px; margin-top: 5px; }
+        """)
+        self.btn_download.clicked.connect(self.download_pdf)
+        preview_layout.addWidget(self.btn_download)
+        # ----------------------------------
+
         layout.addWidget(self.report_group, stretch=3)
     
     def pdf_cleanup(self):
@@ -134,27 +160,55 @@ class ExecutionTab(QWidget):
             self.pdf_document.close()
             del self.pdf_document
 
-    def show_pdf(self):
+    def _get_target_pdf_path(self) -> Path | None:
+        """Helper to discover the generated PDF file path."""
         if not self.controller.has_project:
-            return
+            return None
         projPath = Path(self.controller.current_project_path)
-        results_dir = Path.joinpath(projPath, "results")
+        results_dir = projPath / "results"
         if not results_dir.exists():
-            return
-        subdir = next(d for d in results_dir.iterdir() if d.is_dir())
+            return None
+        try:
+            subdir = next(d for d in results_dir.iterdir() if d.is_dir())
+        except StopIteration:
+            return None
 
         matches = list((subdir / "report").glob(f"ALIX_{projPath.name}.pdf"))
+        return matches[0] if matches else None
 
-        if not matches:
+    def show_pdf(self):
+        target_pdf = self._get_target_pdf_path()
+        if not target_pdf:
             return
-        
-        target_pdf = matches[0]
 
         if PDF_SUPPORTED:
             self.pdf_document.load(str(target_pdf))
         else:
             QMessageBox.information(self, "Pipeline Run", f"File rendered outside browser framework context to:\n{target_pdf}")
     
+    def download_pdf(self):
+        """Prompts the user to save the PDF report to a chosen location."""
+        target_pdf = self._get_target_pdf_path()
+        
+        if not target_pdf or not target_pdf.exists():
+            QMessageBox.warning(self, "Download Error", "No generated PDF report was found to download.")
+            return
+
+        # Prompt user for destination file path
+        save_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save PDF Report As",
+            str(Path.home() / target_pdf.name),
+            "PDF Files (*.pdf)"
+        )
+        
+        if save_path:
+            try:
+                shutil.copy(target_pdf, save_path)
+                QMessageBox.information(self, "Success", f"Report saved successfully to:\n{save_path}")
+            except Exception as e:
+                QMessageBox.critical(self, "Error", f"Failed to save the PDF report:\n{str(e)}")
+
     def refresh_test_cases(self):
         self.execution_tc_list.clear()
         tcs = self.controller.get_available_test_cases()
@@ -190,22 +244,26 @@ class ExecutionTab(QWidget):
         for box in self.checkboxes.values():
             box.setChecked(checked)
 
-    def on_exec_start(self, resume: bool = False):
+    def on_exec_start(self, resume: bool = False, remote: bool = False):
         self.controller.test_running = True
         self.btn_run.setEnabled(False)
+        self.btn_run_remote.setEnabled(False)
         self.btn_stop.setEnabled(True)
         self.progress_group.setEnabled(True)
         self.bars["GenDi"].setRange(0, self.controller.n_runs)
         self.bars["PostProIns"].setRange(0, self.controller.n_runs)
         self.bars["XPFNavDiff"].setRange(0, 2 * self.controller.n_runs)
-        self._monitor = Monitor(self, resume=resume)
-        self._monitor.observe()
+        if not remote:
+            self._monitor = Monitor(self, resume=resume)
+            self._monitor.observe()
 
     def on_exec_finished(self):
         if not self.controller.test_running:
             return
         self.controller.test_running = False
         self._reset_execution_ui()
+        # Automatically update/refresh preview window on complete if file arrived
+        self.show_pdf() 
 
     def stop_execution(self):
         self.controller.kill_running_process()
@@ -213,10 +271,19 @@ class ExecutionTab(QWidget):
 
     def _reset_execution_ui(self):
         self.btn_run.setEnabled(True)
+        self.btn_run_remote.setEnabled(True)
         self.btn_stop.setEnabled(False)
         self.progress_group.setEnabled(False)
         for bar in self.bars.values():
             bar.setValue(0)
+
+    def _open_remote_config(self):
+        if not self.controller.has_project:
+            QMessageBox.warning(self, "No Project", "Open or create a project first.")
+            return
+        from gui.remote_config_dialog import RemoteConfigDialog
+        dialog = RemoteConfigDialog(self.controller.current_project_path, parent=self)
+        dialog.exec()
 
     def update_progress(self, gendi, ppins, navdiff):
         if not self.controller.test_running:

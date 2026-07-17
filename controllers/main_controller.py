@@ -53,12 +53,14 @@ class Controller:
         self.save_project_payload()
         self.tapih.new_project()
         self.app.on_project_loaded()
+        self.app.execution_tab.show_pdf()
 
     def open_project(self, path: str):
         self.current_project_path = path
         self.tapih = tp.TapihInterface(self)
         self.load_project_payload(path)
         self.app.on_project_loaded()
+        self.app.execution_tab.show_pdf()
 
     def register_option(self, name: str):
             """Register a new option name."""
@@ -380,11 +382,18 @@ class Controller:
             os.remove(state_path)
             return
 
+        mode = state.get('mode', 'local')
         pid = state.get('pid')
         if pid is None:
             os.remove(state_path)
             return
 
+        if mode == 'remote':
+            self._reconnect_remote_run(state)
+        else:
+            self._reconnect_local_run(state, pid)
+
+    def _reconnect_local_run(self, state: dict, pid: int):
         if self._is_pid_alive(pid):
             self.n_runs = state['n_runs']
             self.test_running = True
@@ -393,9 +402,43 @@ class Controller:
             self.app.execution_tab.on_exec_start(resume=True)
             self._start_reconnected_poll(pid)
         else:
-            os.remove(state_path)
+            os.remove(self._run_state_path())
             self.app.execution_tab.show_pdf()
             self.app.statusBar().showMessage("Background test run completed.", 5000)
+
+    def _reconnect_remote_run(self, state: dict):
+        from linker.remote_runner import RemoteRunner
+        from linker.monitor import RemoteMonitor
+
+        runner = RemoteRunner(
+            host=state["host"],
+            port=state["port"],
+            username=state["username"],
+            remote_tapih_path=state["remote_tapih_path"],
+            remote_work_dir=state["remote_work_dir"],
+        )
+        try:
+            runner.connect()
+        except Exception:
+            os.remove(self._run_state_path())
+            return
+
+        pid = state["pid"]
+        if runner.is_running(pid):
+            self.n_runs = state['n_runs']
+            self.test_running = True
+            self._remote_runner = runner
+            self._remote_pid = pid
+            self.app.execution_tab.on_exec_start(remote=True)
+            self._remote_monitor = RemoteMonitor(self.app.execution_tab, runner)
+            self._start_remote_completion_poll(pid)
+        else:
+            results_dir = os.path.join(self.current_project_path, 'results')
+            runner.download_pdf(results_dir)
+            runner.disconnect()
+            os.remove(self._run_state_path())
+            self.app.execution_tab.show_pdf()
+            self.app.statusBar().showMessage("Remote test run completed.", 5000)
 
     def _start_reconnected_poll(self, pid: int):
         self._poll_timer = QTimer()
@@ -428,7 +471,14 @@ class Controller:
         return exit_code.value == STILL_ACTIVE
 
     def kill_running_process(self):
-        if self.process is not None:
+        if hasattr(self, '_remote_runner') and self._remote_runner:
+            if hasattr(self, '_remote_pid'):
+                self._remote_runner.kill_remote(self._remote_pid)
+            if hasattr(self, '_remote_monitor') and self._remote_monitor:
+                self._remote_monitor.stop()
+            self._remote_runner.disconnect()
+            self._remote_runner = None
+        elif self.process is not None:
             self.process.terminate()
         elif hasattr(self, '_reconnect_pid'):
             PROCESS_TERMINATE = 0x0001
@@ -440,4 +490,93 @@ class Controller:
                 ctypes.windll.kernel32.CloseHandle(handle)
         self._clear_run_state()
         self.test_running = False
+
+    def _load_remote_config(self) -> dict | None:
+        config_path = os.path.join(self.current_project_path, "remote.json")
+        if not os.path.exists(config_path):
+            return None
+        with open(config_path, 'r') as f:
+            return json.load(f)
+
+    def trigger_remote_pipeline_run(self):
+        from linker.remote_runner import RemoteRunner
+        from linker.monitor import RemoteMonitor
+
+        exec_tab = self.app.execution_tab
+        cfg = self._load_remote_config()
+        if not cfg:
+            QMessageBox.warning(self.app, "No Remote Config",
+                                "Configure a remote server first (Configure Remote...).")
+            return
+
+        self.save_project_payload()
+
+        self.run_tcs = [item.text() for item in exec_tab.execution_tc_list.selectedItems()]
+        self.run_scens = exec_tab.resolve_dependencies(self.run_tcs)
+        exec_options = exec_tab.get_exec_options()
+
+        self.tapih.config(exec_options)
+        self.n_runs = self.get_total_n_runs()
+
+        runner = RemoteRunner(
+            host=cfg["host"],
+            port=cfg["port"],
+            username=cfg["username"],
+            remote_tapih_path=cfg["remote_tapih_path"],
+            remote_work_dir=cfg["remote_work_dir"],
+        )
+
+        try:
+            runner.connect()
+            runner.upload_configs(self.tapih.tapih_path, self.tapih.batch_name)
+            remote_pid = runner.start_run(self.tapih.batch_name)
+        except Exception as e:
+            runner.disconnect()
+            QMessageBox.critical(self.app, "Remote Run Failed", f"Could not start remote run:\n{e}")
+            return
+
+        self._remote_runner = runner
+        self._remote_pid = remote_pid
+        self._write_remote_run_state(remote_pid, cfg)
+
+        exec_tab.on_exec_start(remote=True)
+        self._remote_monitor = RemoteMonitor(exec_tab, runner)
+        self._start_remote_completion_poll(remote_pid)
+
+    def _write_remote_run_state(self, pid: int, cfg: dict):
+        os.makedirs(os.path.dirname(self._run_state_path()), exist_ok=True)
+        state = {
+            "mode": "remote",
+            "pid": pid,
+            "start_time": datetime.now().isoformat(),
+            "n_runs": self.n_runs,
+            "host": cfg["host"],
+            "port": cfg["port"],
+            "username": cfg["username"],
+            "remote_tapih_path": cfg["remote_tapih_path"],
+            "remote_work_dir": cfg["remote_work_dir"],
+        }
+        with open(self._run_state_path(), 'w') as f:
+            json.dump(state, f, indent=2)
+
+    def _start_remote_completion_poll(self, pid: int):
+        self._poll_timer = QTimer()
+        self._poll_timer.timeout.connect(lambda: self._check_remote_done(pid))
+        self._poll_timer.start(5000)
+
+    def _check_remote_done(self, pid: int):
+        try:
+            if not self._remote_runner.is_running(pid):
+                self._poll_timer.stop()
+                if hasattr(self, '_remote_monitor') and self._remote_monitor:
+                    self._remote_monitor.stop()
+                results_dir = os.path.join(self.current_project_path, 'results')
+                self._remote_runner.download_pdf(results_dir)
+                self._remote_runner.disconnect()
+                self._remote_runner = None
+                self._clear_run_state()
+                self.app.execution_tab.on_exec_finished()
+                self.app.execution_tab.show_pdf()
+        except Exception:
+            pass
 

@@ -115,10 +115,28 @@ class TapihInterface:
             params.write_xml(postpro_new_path, scen_postpro)
 
             with open(op.join(self.batch_path, 'Scenarios', f'TS_{scen}.py'), 'w', encoding='utf-8') as f:
-                f.write(f"""\
+                f.write(TS_PY(scen, active_input_stream, inputFile, gendi_new_path, postpro_new_path, scen_kw))
+
+    def gen_TC_py(self):
+        for test_case in self.controller.run_tcs:
+            with open(op.join(self.proj_path, 'testcases', test_case + '.tc.json'), encoding='utf-8') as f:
+                kw = json.load(f)
+
+            with open(op.join(self.batch_path, 'TestCases', f'TC_{test_case}.py'), 'w', encoding='utf-8') as f:
+                scen_names = kw['listInputScen']
+                f.write(TC_BEGIN(test_case))
+                for scen_name in scen_names:
+                    scen_kw = kw
+                    scen_kw['listInputScen'] = [scen_name]
+                    f.write(TC_SCEN_INSTANCE(scen_name, scen_kw))
+                f.write(TC_COMPARE(scen_names))
+
+
+
+
+TS_PY = lambda scen, active_input_stream, inputFile, gendi_new_path, postpro_new_path, scen_kw: f"""\
 from tapih import scen
 from backend.ScenGenerator import ScenGenerator
-
 class TS_{scen}(scen.ScenPPins):
     def __init__(self, **kw):
         super().__init__(**kw)
@@ -128,21 +146,23 @@ class TS_{scen}(scen.ScenPPins):
         gendi_params=r"{gendi_new_path}",
         postpro_params=r"{postpro_new_path}", 
         common_kw={scen_kw["common_options"]})
-""")
+"""
 
-    def gen_TC_py(self):
-        for test_case in self.controller.run_tcs:
-            with open(op.join(self.proj_path, 'testcases', test_case + '.tc.json'), encoding='utf-8') as f:
-                kw = json.load(f)
-
-            with open(op.join(self.batch_path, 'TestCases', f'TC_{test_case}.py'), 'w', encoding='utf-8') as f:
-                f.write(f"""\
+TC_BEGIN = lambda tc_name: f"""\
 from tapih import tc
 from backend.TestCaseGenerator import TestCaseGenerator
-class TC_{test_case}(tc.TcConfig):
+class TC_{tc_name}(tc.TcConfig):
     def __init__(self, **kw):
         super().__init__(**kw)
-        TestCaseGenerator(self, 
+"""
+            
+TC_SCEN_INSTANCE = lambda scen_name, kw: f"""\
+        {scen_name} = TestCaseGenerator(self, 
+                        label = {scen_name!r},
                         **{kw}
-                        ).gen_testCase()
-""")
+                        )
+"""
+
+TC_COMPARE = lambda scen_names: f"""\
+        {scen_names[-1]}.gen_testCase(others = [{', '.join(scen_names[:-1])}])
+"""

@@ -1,11 +1,14 @@
 <?xml version='1.0' encoding='iso-8859-1'?>
 <iXtasteParams>
     <batches>
-        <batch name="Stage Montecarlo" enabled="yes" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
+        <batch name="Stage Montecarlo" enabled="yes" skipPPinsRun="yes" skipXpfNavDiffRun="yes" skipGenDiRun="yes" skipXpf2pyRun="yes" skipParamGen="yes">
             <scenarios>
                 <scen file_name="TS_correlated_noise.py" />
                 <scen file_name="TS_no_correlated_noise.py" />
             </scenarios>
+        </batch>
+        <batch name="server test" enabled="no" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
+            <scenarios />
         </batch>
     </batches>
 </iXtasteParams>

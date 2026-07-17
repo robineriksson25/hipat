@@ -1,11 +1,12 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Signal, QTimer
 from threading import Thread
 import time
 
 if TYPE_CHECKING:
     from gui.execution_tab import ExecutionTab
+    from linker.remote_runner import RemoteRunner
 
 
 class MonitorSignals(QObject):
@@ -56,3 +57,37 @@ class Monitor:
     def observe(self):
         t = Thread(target=self.monitor, daemon=True)
         t.start()
+
+
+class RemoteMonitor:
+    def __init__(self, execution_tab: ExecutionTab, remote_runner: RemoteRunner):
+        self.execution_tab = execution_tab
+        self.remote_runner = remote_runner
+        self.signals = MonitorSignals()
+        self.signals.progress.connect(execution_tab.update_progress)
+        self._timer = QTimer()
+        self._timer.timeout.connect(self._poll)
+        self._timer.start(5000)
+
+    def _count_lines(self, text: str) -> tuple[int, int, int]:
+        gendi = text.count("[GenDiRunner]")
+        ppins = text.count("[PPinsRunner]")
+        navdiff = text.count("[XpfNavDiffRunner]")
+        return gendi, ppins, navdiff
+
+    def _poll(self):
+        if not self.execution_tab.controller.test_running:
+            self.stop()
+            return
+        try:
+            log_text = self.remote_runner.read_log_tail(n_lines=5000)
+            gendi, ppins, navdiff = self._count_lines(log_text)
+            try:
+                self.signals.progress.emit(gendi, ppins, navdiff)
+            except RuntimeError:
+                self.stop()
+        except Exception:
+            pass
+
+    def stop(self):
+        self._timer.stop()

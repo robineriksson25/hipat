@@ -87,11 +87,20 @@ def plot_sigmas(ax, data, var, label, **kw):
     ax.set_title("Estimated Standard Deviations")
     ax.legend(fontsize = "x-small", loc = "upper left")
 
+def _plot_psigma(ax, time, norm_errs, label, n, err_sigma = 2):
+    pz = erf(n / sqrt(2))
+    ax.plot(time, np.mean(np.abs(norm_errs) < n, axis=0), label=f"{label} Within {n}σ")
+    ax.axhline(pz, color="tab:red", ls="--", alpha=0.8)
+    sd = sqrt((1/ len(norm_errs)) * pz * (1 - pz))
+    ax.fill_between(time, pz - err_sigma * sd, pz + err_sigma * sd, alpha = 0.3)
+
 def plot_psigmas(ax, data, var, label, **kw):
-    ax.plot(data["time"], np.mean(np.abs(data[var.estim]["norm_errs"]) < 1, axis=0), label=f"{label} Within 1σ")
-    ax.plot(data["time"], np.mean(np.abs(data[var.estim]["norm_errs"]) < 2, axis=0), label=f"{label} Within 2σ")
+    time = data["time"]
+    norm_errs = data[var.estim]["norm_errs"]
+    for n in (1, 2):
+        _plot_psigma(ax, time, norm_errs, label, n)
     ax.set_ylim(0.5, 1.05)
-    ax.set_title("Empirical Coverage")
+    ax.set_title("Sigma Cover")
     ax.legend(fontsize = "x-small", loc = "upper left")
 
 def plot_rmssigmas(ax, data, var, label, **kw):
