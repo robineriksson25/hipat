@@ -1,9 +1,7 @@
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
-import xml.etree.ElementTree as ET
-from xmldiff import main as diff, formatting
-import re
+from linker.xml_differ import xml_diff
 class ScenarioController:
     def __init__(self):
         # Centralized memory map tracking parameters for EVERY scenario name separately
@@ -47,25 +45,17 @@ class OptionController:
 class OptionHandler:
     def __init__(self, controller: 'Controller'):
         self.controller = controller
-    
-    @staticmethod
-    def _strip_xml_decl(xml_str: str) -> str:
-        """Removes the XML declaration to prevent lxml ValueError during diffing."""
-        return re.sub(r'<\?xml[^>]*\?>', '', xml_str).strip()
-        
-    def option_data(self, gendi_new, postpro_new):
-        formatter = formatting.DiffFormatter()
-        # Read with the same encoding as your xml_editor.py
-        with open(self.controller.file_paths["gendi_params"], 'r') as f:
-            gendi_old = f.read()
-        
-        # Diff the cleaned strings
-        gendi_diff = str(diff.diff_texts(self._strip_xml_decl(gendi_old), self._strip_xml_decl(gendi_new), formatter=formatter)) #type: ignore
 
-        with open(self.controller.file_paths["postpro_params"], 'r') as f:
+    def option_data(self, gendi_new, postpro_new):
+        with open(self.controller.file_paths["gendi_params"], 'rb') as f:
+            gendi_old = f.read()
+
+        gendi_diff = xml_diff(gendi_old, gendi_new.encode('utf-8'))
+
+        with open(self.controller.file_paths["postpro_params"], 'rb') as f:
             postpro_old = f.read()
-            
-        postpro_diff = str(diff.diff_texts(self._strip_xml_decl(postpro_old), self._strip_xml_decl(postpro_new), formatter=formatter)) #type: ignore
+
+        postpro_diff = xml_diff(postpro_old, postpro_new.encode('utf-8'))
 
         return {
             "option_name": self.controller.selected_option, 

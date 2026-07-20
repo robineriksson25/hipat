@@ -3,14 +3,15 @@ if TYPE_CHECKING:
     from controllers.main_controller import Controller
 import subprocess
 import os
-import linker.params_xml_helper as params
-from xmldiff import main as diff
+import linker.xml_helper as params
+from linker.xml_patcher import patch_xml_from_diff
 from os import path as op, mkdir
 import json
-from numpy import random
+import logging
 from shutil import rmtree
 from threading import Event
-rng = random.default_rng(seed = 0)
+
+_logger = logging.getLogger(__name__)
 
 class TapihInterface:
     def __init__(self, controller: Controller):
@@ -87,10 +88,10 @@ class TapihInterface:
             with open(postpro_params, 'rb') as f:
                 base_postpro = f.read()
         except KeyError:
-            print("Error: Gendi/PostPro XML file paths are not configured.")
+            _logger.error("Gendi/PostPro XML file paths are not configured.")
             return
         except Exception as e:
-            print(f"Error reading base XMLs: {e}")
+            _logger.error(f"Error reading base XMLs: {e}")
             return
 
         for scen in self.controller.run_scens:
@@ -105,8 +106,8 @@ class TapihInterface:
                     continue
                 with open(op.join(self.proj_path, 'options', opt_name + '.opt.json'), encoding='utf-8') as f:
                     opt_kw = json.load(f)
-                scen_gendi = diff.patch_text(opt_kw["gendi_diff"], scen_gendi)
-                scen_postpro = diff.patch_text(opt_kw["postpro_diff"], scen_postpro)
+                scen_gendi = patch_xml_from_diff(opt_kw["gendi_diff"], scen_gendi).encode('utf-8')
+                scen_postpro = patch_xml_from_diff(opt_kw["postpro_diff"], scen_postpro).encode('utf-8')
             
             gendi_new_path = op.join(self.proj_path, 'scenarios', f'gendi_params_{scen}.xml')
             params.write_xml(gendi_new_path, scen_gendi)

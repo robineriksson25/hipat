@@ -5,8 +5,10 @@ import numpy as np
 from backend.variables import VAR_DEFS, VAR_DEFS_PVA
 from backend.fetcher import Fetcher
 import backend.plotters as plotters
+import logging
 from scipy.ndimage import uniform_filter1d
 
+_logger = logging.getLogger(__name__)
 
 
 DEFAULT_VALS = {'direction': 'merge',
@@ -95,7 +97,7 @@ class TestCaseGenerator:
 
         n_plots = len(plots)
         if n_plots > 5:
-            print(f"Warning (TESTCASEGENERATOR): number of plots ({n_plots}) may not fit on page.")
+            _logger.warning(f"Number of plots ({n_plots}) may not fit on page.")
 
         for j, var in enumerate(self.variables):
             fig, axes = plt.subplots(

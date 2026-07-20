@@ -2,7 +2,7 @@ import json
 from typing import TYPE_CHECKING
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QGroupBox, QLabel, QLineEdit, QPushButton,
-    QListWidget, QMessageBox, QFileDialog, QListWidgetItem, QCheckBox, QInputDialog, QTabWidget, QSpinBox
+    QListWidget, QMessageBox, QFileDialog, QListWidgetItem, QCheckBox, QInputDialog, QTabWidget, QSpinBox, QMenu
 )
 from PySide6.QtCore import Qt
 
@@ -44,7 +44,7 @@ class SuiteConfigEditor(QWidget):
         self.txt_scen_name.setPlaceholderText("e.g., Atlans_Corr_Noise")
         create_layout.addWidget(self.txt_scen_name)
         
-        btn_create = QPushButton("Create Scenario Workspace")
+        btn_create = QPushButton("Create Scenario")
         btn_create.setStyleSheet("background-color: #9673a6; color: white; font-weight: bold; padding: 6px;")
         btn_create.clicked.connect(self.handle_create_scenario)
         create_layout.addWidget(btn_create)
@@ -54,6 +54,8 @@ class SuiteConfigEditor(QWidget):
         list_layout = QVBoxLayout(list_group)
         self.scen_list_widget = QListWidget()
         self.scen_list_widget.itemClicked.connect(self.handle_scen_item_clicked)
+        self.scen_list_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.scen_list_widget.customContextMenuRequested.connect(self.show_scenario_context_menu)
         list_layout.addWidget(self.scen_list_widget)
 
         # File Import/Export action alignment row
@@ -182,11 +184,23 @@ class SuiteConfigEditor(QWidget):
             self.auto_commit_current_form()
 
     def handle_remove_custom_option(self):
-        """Drops the selected row item from the custom options list."""
+        """Removes the selected option globally from project and all scenarios."""
         curr_item = self.list_options.currentItem()
         if curr_item:
-            self.list_options.takeItem(self.list_options.row(curr_item))
-            self.auto_commit_current_form()
+            widget = self.list_options.itemWidget(curr_item)
+            if not widget or not hasattr(widget, "label"):
+                return
+
+            option_name = widget.label.text().strip() #type: ignore
+            was_removed = self.main_controller.remove_option(option_name)
+            if not was_removed:
+                return
+
+            current_scen_item = self.scen_list_widget.currentItem()
+            if current_scen_item:
+                self.load_scenario_to_form(current_scen_item.text())
+            else:
+                self.list_options.clear()
         else:
             QMessageBox.information(self, "No Selection", "Please select a specific parameter within the list to drop.")
 
@@ -313,6 +327,40 @@ class SuiteConfigEditor(QWidget):
 
     def handle_scen_item_clicked(self, item):
         self.load_scenario_to_form(item.text())
+
+    def show_scenario_context_menu(self, pos):
+        item = self.scen_list_widget.itemAt(pos)
+        if not item:
+            return
+
+        self.scen_list_widget.setCurrentItem(item)
+        scenario_name = item.text()
+
+        menu = QMenu(self)
+        remove_action = menu.addAction("Remove Scenario")
+        selected_action = menu.exec(self.scen_list_widget.mapToGlobal(pos))
+
+        if selected_action == remove_action:
+            self.handle_remove_scenario(scenario_name)
+
+    def handle_remove_scenario(self, scenario_name: str):
+        usage_count = self.main_controller.get_scenario_usage_count(scenario_name)
+
+        if usage_count > 0:
+            confirmation = QMessageBox.question(
+                self,
+                "Confirm Scenario Removal",
+                f"are you sure? {scenario_name} is used in {usage_count} test cases",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+
+            if confirmation != QMessageBox.StandardButton.Yes:
+                return
+
+        was_removed = self.main_controller.remove_scenario(scenario_name)
+        if was_removed:
+            self.refresh_list()
 
     def handle_export_scen_file(self):
         current_item = self.scen_list_widget.currentItem()

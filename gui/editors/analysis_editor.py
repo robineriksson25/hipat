@@ -2,12 +2,12 @@ import json
 import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit, QComboBox,
-    QListWidget, QGroupBox, QFormLayout, QSpinBox, QCheckBox, QMessageBox, QAbstractItemView, QFileDialog
+    QListWidget, QGroupBox, QFormLayout, QSpinBox, QCheckBox, QMessageBox, QAbstractItemView, QFileDialog, QMenu
 )
+from PySide6.QtCore import Qt
 from controllers.main_controller import Controller
 from backend.variables import VAR_DEFS_PVA
 from backend.plotters import PlotType
-
 class AnalysisEditor(QWidget):
     def __init__(self, main_controller: Controller):
         super().__init__()
@@ -32,7 +32,7 @@ class AnalysisEditor(QWidget):
         self.txt_tc_name.setPlaceholderText("e.g., forward_smoothing")
         create_layout.addWidget(self.txt_tc_name)
         
-        btn_create = QPushButton("Save Test Case")
+        btn_create = QPushButton("Create Test Case")
         btn_create.setStyleSheet("background-color: #9673a6; color: white; font-weight: bold; padding: 6px;")
         btn_create.clicked.connect(self.handle_create_test_case)
         create_layout.addWidget(btn_create)
@@ -42,6 +42,8 @@ class AnalysisEditor(QWidget):
         list_layout = QVBoxLayout(list_group)
         self.tc_list_widget = QListWidget()
         self.tc_list_widget.itemClicked.connect(self.handle_tc_item_clicked)
+        self.tc_list_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tc_list_widget.customContextMenuRequested.connect(self.show_test_case_context_menu)
         list_layout.addWidget(self.tc_list_widget)
         
         file_actions_layout = QHBoxLayout()
@@ -169,6 +171,31 @@ class AnalysisEditor(QWidget):
 
     def handle_tc_item_clicked(self, item):
         self.load_test_case_to_form(item.text())
+
+    def show_test_case_context_menu(self, pos):
+        item = self.tc_list_widget.itemAt(pos)
+        if not item:
+            return
+
+        self.tc_list_widget.setCurrentItem(item)
+        test_case_name = item.text()
+
+        menu = QMenu(self)
+        delete_action = menu.addAction("Delete Test Case")
+        selected_action = menu.exec(self.tc_list_widget.mapToGlobal(pos))
+
+        if selected_action == delete_action:
+            self.handle_delete_test_case(test_case_name)
+
+    def handle_delete_test_case(self, test_case_name: str):
+        was_removed = self.main_controller.remove_test_case(test_case_name)
+        if not was_removed:
+            return
+
+        self.refresh_tc_list()
+        self.param_group.setTitle("TestCase Operational Parameters [No Test Case Selected]")
+        if self.tc_list_widget.count() == 0:
+            self.active_scenarios_list.clear()
 
     def get_form_state(self) -> dict:
         selected_vars = [item.text() for item in self.list_vars.selectedItems()]

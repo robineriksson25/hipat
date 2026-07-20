@@ -66,6 +66,7 @@ def plot_nees(ax, data, var, label, **kw):
     ax.axhline(lower, ls="--", color="tab:red", alpha=0.8)
     ax.axhline(upper, ls="--", color="tab:red", alpha=0.8)
     ax.plot(data["time"], data[var.estim]["epsilon"], label=f"{label} NEES")
+    ax.set_ylim(lower - 0.1 * upper, upper * 1.1)
     ax.set_title(r"$\chi^2$ Consistency Test")
     ax.legend(fontsize = "x-small", loc = "upper left")
 

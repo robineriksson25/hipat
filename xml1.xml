@@ -1,0 +1,72 @@
+<GenDiParameters>
+	<output filePath="." fileName="tmp"/>
+	
+	<trajectory>
+		<inputFile filePath="tmp"/>
+
+		<initialConditions>
+			<date year="2026" month="03" day="26" hour="14" minute="15" second="00"/>
+			<position latitude="48.899472" longitude="2.063133" altitude="0"/>
+			<!-- <angularVelocity heading="0" pitch="0" roll="0"/> -->
+			<vehicleMisalignment heading="0" roll="0" pitch="0"/>
+		</initialConditions>		
+
+		<vehicleNav>
+			<time frequency="1"/>
+		</vehicleNav>
+	</trajectory>
+	
+	<sensors enabled="1">
+		<ins enabled="1" equipment="atlans">
+			
+			<imu computeGyrAcc="0">
+				<time frequency="100"/>
+				
+				<accelerometers type="default">
+					<simulatedError enabled="1" default="0">
+							<whiteNoiseSd xv1="0.002" xv2="0.002" xv3="0.002"/>
+							<bias>
+								<constantError xv1="N(0,0.02)" xv2="N(0,0.02)" xv3="N(0,0.02)"/>
+								<randomWalkSd xv1="0.00001666" xv2="0.00001666" xv3="0.00001666"/>
+							</bias>
+
+							<scaleFactor>
+								<constantError xv1="N(0,0.04e-2)" xv2="N(0,0.04e-2)" xv3="N(0,0.04e-2)"/>
+							</scaleFactor>
+						</simulatedError>
+				</accelerometers>
+				
+				<gyrometers type="default">
+					<simulatedError enabled="1" default="0">
+							<whiteNoiseSd xv1="0.015" xv2="0.015" xv3="0.015"/>
+							<bias>
+								<constantError xv1="N(0,0.06)" xv2="N(0,0.06)" xv3="N(0,0.06)"/>
+								<randomWalkSd xv1="0.005" xv2="0.005" xv3="0.005"/>
+							</bias>
+
+							<scaleFactor>
+								<constantError xv1="N(0,0.02e-2)" xv2="N(0,0.02e-2)" xv3="N(0,0.02e-2)"/>
+								<randomWalkSd xv1="40e-6" xv2="40e-6" xv3="40e-6"/>
+							</scaleFactor>
+						</simulatedError>
+				</gyrometers>
+				
+			</imu>
+			
+			
+		</ins>
+		
+		<gnss enabled="1" latency="0">
+			<quality value="4"/>
+			<operatingMode mode="on"/>
+			<simulatedError enabled="1">
+				<whiteNoiseSd horizontal="10e-2" vertical="10e-2"/>
+			</simulatedError>
+		</gnss>
+
+		<utc enabled="1">
+			<time frequency="1" offset="0"/>
+		</utc>
+	</sensors>
+	
+</GenDiParameters>

@@ -1,8 +1,10 @@
+import logging
+from numpy.random import default_rng
 from tapih import gendi, scen
-from linker.tapih_interface import rng
-from sys import stderr
 from backend.fetcher import Fetcher
 import re
+
+_logger = logging.getLogger(__name__)
 
 NORMAL_RE = re.compile(
     r"^N\(\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*,\s*"
@@ -17,6 +19,7 @@ class ScenGenerator:
         self.postpro_params = postpro_params
         self.testScenario = scenario
         self.kw = common_kw
+        self.rng = default_rng(seed = 0)
         self.gen_scenarios()
     
     def walk(self, d: dict | None):
@@ -42,7 +45,7 @@ class ScenGenerator:
             if match:
                 mean = float(match.group(1))
                 std = float(match.group(2))
-                parent[key] = rng.normal(mean, std)
+                parent[key] = self.rng.normal(mean, std)
 
     def gen_scenarios(self):
         n = self.kw.get('n', 1) + 1 #first scenario is always messed up, we ignore it later
@@ -59,7 +62,7 @@ class ScenGenerator:
                 case "log_txt":
                     gendi_main.inTrajPath = self.inputFile
                 case _:
-                    print("trajectory xpf input not yet available due to ixTaste bug")
+                    _logger.warning("trajectory xpf input not yet available due to ixTaste bug")
                     return
 
             gendi_main.xmlBasePath = self.gendi_params
@@ -67,7 +70,7 @@ class ScenGenerator:
             gendi_main.id = var.id + "_GenDI_Main"
             gendi_main.outdir = var.outdir
             gendi_main.params.simulation[0].emptyFrameAtT0[0].enabled = "1" #type: ignore
-            gendi_main.params.simulation[0].seed[0].value = rng.integers(0, 1 << 24) #type: ignore
+            gendi_main.params.simulation[0].seed[0].value = self.rng.integers(0, 1 << 24) #type: ignore
             
             self.replace_normal_distributions(gendi_main.params)
 

@@ -3,6 +3,7 @@ import os
 import json
 import ctypes
 import ctypes.wintypes
+import logging
 import subprocess
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -12,6 +13,8 @@ from controllers.tab_controllers import ScenarioController, AnalysisController, 
 from gui.editors.xml_editor import InlineXMLEditor
 import linker.tapih_interface as tp
 from shutil import rmtree
+
+_logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import windows.app as ap
@@ -76,6 +79,40 @@ class Controller:
     def get_options(self) -> list:
         """Return list of all registered option names."""
         return list(self.project_options)
+
+    def remove_option(self, name: str) -> bool:
+        removed = False
+
+        if name in self.project_options:
+            self.project_options.remove(name)
+            removed = True
+
+        opt_state = self.optionController.get_state()
+        if name in opt_state:
+            opt_state.pop(name, None)
+            removed = True
+
+        for scen_state in self.scenarioController.get_state().values():
+            custom_options = scen_state.get("custom_options", {})
+            if name in custom_options:
+                custom_options.pop(name, None)
+                removed = True
+
+        if self.selected_option == name:
+            self.selected_option = ""
+
+        if self.has_project:
+            opt_file = os.path.join(self.current_project_path, "options", f"{name}.opt.json")
+            if os.path.exists(opt_file):
+                try:
+                    os.remove(opt_file)
+                except OSError:
+                    pass
+
+        if removed:
+            self.save_project_payload()
+
+        return removed
         
     def save_option(self):
             if not len(self.selected_option):
@@ -282,8 +319,71 @@ class Controller:
             self.workspace_scenarios.append(name)
             self.save_project_payload()
 
+    def get_scenario_usage_count(self, scenario_name: str) -> int:
+        usage_count = 0
+        for tc_state in self.analysisController.get_state().values():
+            linked_scenarios = tc_state.get("listInputScen", [])
+            if scenario_name in linked_scenarios:
+                usage_count += 1
+        return usage_count
+
+    def remove_scenario(self, scenario_name: str) -> bool:
+        scenario_exists = (
+            scenario_name in self.workspace_scenarios
+            or scenario_name in self.scenarioController.get_state()
+        )
+        if not scenario_exists:
+            return False
+
+        if scenario_name in self.workspace_scenarios:
+            self.workspace_scenarios.remove(scenario_name)
+
+        self.scenarioController.get_state().pop(scenario_name, None)
+
+        for tc_state in self.analysisController.get_state().values():
+            linked_scenarios = tc_state.get("listInputScen", [])
+            tc_state["listInputScen"] = [s for s in linked_scenarios if s != scenario_name]
+
+        if self.has_project:
+            scen_file = os.path.join(self.current_project_path, "scenarios", f"{scenario_name}.scen.json")
+            if os.path.exists(scen_file):
+                try:
+                    os.remove(scen_file)
+                except OSError:
+                    pass
+
+        self.save_project_payload()
+
+        if hasattr(self, 'app') and self.app and hasattr(self.app, 'tab_analysis'):
+            self.app.tab_analysis.load_state_from_controller()
+            self.app.tab_analysis.refresh_available_scenarios()
+
+        return True
+
     def fetch_scenarios(self) -> list:
         return self.workspace_scenarios
+
+    def remove_test_case(self, test_case_name: str) -> bool:
+        tc_states = self.analysisController.get_state()
+        if test_case_name not in tc_states:
+            return False
+
+        tc_states.pop(test_case_name, None)
+
+        if self.has_project:
+            tc_file = os.path.join(self.current_project_path, "testcases", f"{test_case_name}.tc.json")
+            if os.path.exists(tc_file):
+                try:
+                    os.remove(tc_file)
+                except OSError:
+                    pass
+
+        self.save_project_payload()
+
+        if hasattr(self, 'app') and self.app and hasattr(self.app, 'tab_analysis'):
+            self.app.tab_analysis.load_state_from_controller()
+
+        return True
     
     def sync_active_stream_state(self):
         if self.app.rad_gendi.isChecked(): self.active_input_stream = "gendi_command"
@@ -327,8 +427,8 @@ class Controller:
             self.run_tcs = [item.text() for item in exec_tab.execution_tc_list.selectedItems()]
             self.run_scens = exec_tab.resolve_dependencies(self.run_tcs)
             exec_options = exec_tab.get_exec_options()
-            print(f"[EXECUTION] Target Test Cases: {self.run_tcs}")
-            print(f"[EXECUTION] Target Required Scenarios: {self.run_scens}")
+            _logger.info(f"Target Test Cases: {self.run_tcs}")
+            _logger.info(f"Target Required Scenarios: {self.run_scens}")
 
             self.tapih.config(exec_options)
             self.n_runs = self.get_total_n_runs()

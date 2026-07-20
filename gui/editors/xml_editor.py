@@ -4,7 +4,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QP
 from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtCore import QRegularExpression, Qt
 from typing import TYPE_CHECKING
-from xmldiff import main as diff
+from linker.xml_patcher import patch_xml_from_diff
 import json
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
@@ -118,4 +118,4 @@ class InlineXMLEditor(QWidget):
     def apply_selected_option(self, xml_bytes):
         with open(os.path.join(self.controller.current_project_path, 'options', self.controller.selected_option + '.opt.json'), encoding='utf-8') as f:
             opt_kw = json.load(f)
-        return diff.patch_text(opt_kw[f"{self.mode}_diff"], xml_bytes)
+        return patch_xml_from_diff(opt_kw[f"{self.mode}_diff"], xml_bytes)

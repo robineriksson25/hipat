@@ -1,5 +1,7 @@
+import logging
 import xml.etree.ElementTree as ET
 
+_logger = logging.getLogger(__name__)
 
 DEFAULT_SKIPS = {
         "skipPPinsRun": "no", "skipXpfNavDiffRun": "no", 
@@ -31,7 +33,7 @@ def add_batch(tree, batch_name, enabled="yes", skip_params=None):
         batches_el = ET.SubElement(root, "batches")
     
     if batches_el.find(f"./batch[@name='{batch_name}']") is not None:
-        print(f"Warning: Batch '{batch_name}' already exists.")
+        _logger.warning(f"Batch '{batch_name}' already exists.")
         return
 
     attribs = {"name": batch_name, "enabled": enabled}
@@ -44,24 +46,24 @@ def add_batch(tree, batch_name, enabled="yes", skip_params=None):
     # Create the batch element and its structural <scenarios> child
     new_batch = ET.SubElement(batches_el, "batch", attribs)
     ET.SubElement(new_batch, "scenarios")
-    print(f"Successfully added batch: {batch_name}")
+    _logger.debug(f"Successfully added batch: {batch_name}")
 
 def remove_batch(tree, batch_name):
     root = tree.getroot()
     batches_el = root.find("batches")
 
     if batches_el is None:
-        print("No batches element found.")
+        _logger.warning("No batches element found.")
         return
 
     batch_el = batches_el.find(f"./batch[@name='{batch_name}']")
 
     if batch_el is None:
-        print(f"Warning: Batch '{batch_name}' does not exist.")
+        _logger.warning(f"Batch '{batch_name}' does not exist.")
         return
 
     batches_el.remove(batch_el)
-    print(f"Successfully removed batch: {batch_name}")
+    _logger.debug(f"Successfully removed batch: {batch_name}")
 
 # 2) Change scenarios in a given batch to match an inputted list
 def set_batch_scenarios(tree, batch_name, scenario_list):
@@ -73,7 +75,7 @@ def set_batch_scenarios(tree, batch_name, scenario_list):
     batch_el = root.find(f".//batch[@name='{batch_name}']")
     
     if batch_el is None:
-        print(f"Error: Batch '{batch_name}' not found.")
+        _logger.error(f"Batch '{batch_name}' not found.")
         return
         
     scenarios_el = batch_el.find("scenarios")
@@ -87,7 +89,7 @@ def set_batch_scenarios(tree, batch_name, scenario_list):
     # Inject new scenarios
     for file_name in scenario_list:
         ET.SubElement(scenarios_el, "scen", file_name=file_name)
-    print(f"Updated scenarios for batch '{batch_name}'. Total: {len(scenario_list)}")
+    _logger.debug(f"Updated scenarios for batch '{batch_name}'. Total: {len(scenario_list)}")
 
 
 # 3) Enable only the batch that is specified
@@ -108,9 +110,9 @@ def enable_only_batch(tree, target_batch_name):
             batch.set("enabled", "no")
             
     if not found:
-        print(f"Warning: Target batch '{target_batch_name}' was not found in the file to enable.")
+        _logger.warning(f"Target batch '{target_batch_name}' was not found in the file to enable.")
     else:
-        print(f"Isolated active execution state exclusively to: '{target_batch_name}'")
+        _logger.info(f"Isolated active execution state exclusively to: '{target_batch_name}'")
 
 
 # 4) Configure the skip* params for any batch
@@ -126,7 +128,7 @@ def configure_batch_skips(tree, batch_name, skip_params, skip_all = False):
     batch_el = root.find(f".//batch[@name='{batch_name}']")
     
     if batch_el is None:
-        print(f"Error: Batch '{batch_name}' not found.")
+        _logger.error(f"Batch '{batch_name}' not found.")
         return
     if skip_all:
         for param_name, default_val in DEFAULT_SKIPS.items():
@@ -138,4 +140,5 @@ def configure_batch_skips(tree, batch_name, skip_params, skip_all = False):
             else:
                 batch_el.set(param_name, default_val)
     
-    print(f"Updated skip parameter directives for batch '{batch_name}'")
+    _logger.debug(f"Updated skip parameter directives for batch '{batch_name}'")
+

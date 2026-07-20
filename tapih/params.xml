@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='iso-8859-1'?>
 <iXtasteParams>
     <batches>
-        <batch name="Stage Montecarlo" enabled="yes" skipPPinsRun="yes" skipXpfNavDiffRun="yes" skipGenDiRun="yes" skipXpf2pyRun="yes" skipParamGen="yes">
+        <batch name="Stage Montecarlo" enabled="no" skipPPinsRun="yes" skipXpfNavDiffRun="yes" skipGenDiRun="yes" skipXpf2pyRun="yes" skipParamGen="yes">
             <scenarios>
                 <scen file_name="TS_correlated_noise.py" />
                 <scen file_name="TS_no_correlated_noise.py" />
@@ -9,6 +9,13 @@
         </batch>
         <batch name="server test" enabled="no" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
             <scenarios />
+        </batch>
+        <batch name="Random Walk Debug" enabled="yes" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
+            <scenarios>
+                <scen file_name="TS_corr_noise_kalman_fix.py" />
+                <scen file_name="TS_corr_noise_no_fix.py" />
+                <scen file_name="TS_no_correlated_noise.py" />
+            </scenarios>
         </batch>
     </batches>
 </iXtasteParams>
