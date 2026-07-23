@@ -12,6 +12,7 @@ ADD_CHILD_RE = re.compile(r"^add child (?P<child>\S+) at (?P<parent>\S+)$")
 
 
 class XmlPatchError(ValueError):
+    """Raised when a patch instruction cannot be applied to the target XML."""
     pass
 
 

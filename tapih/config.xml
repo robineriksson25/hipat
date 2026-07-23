@@ -8,6 +8,7 @@
         <dependencies>
             <dependency name="XpfNavDiff" value="C:\Users\robin.eriksson\Documents\Logiciels\Delph INS" />
             <dependency name="GenDI" value="C:\Users\robin.eriksson\Documents\Logiciels\GenDI_3_5_3\GenDI" />
+            <dependency name="UdtExporterExe" value="C:\Users\robin.eriksson\Documents\Logiciels\Delph INS\UdtExporter.exe" />
         </dependencies>
     </paths>
     <configLog>

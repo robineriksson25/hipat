@@ -15,6 +15,7 @@ def _win(path: str) -> str:
 
 
 class RemoteRunner:
+    """Manages SSH/SFTP operations for remote tapih execution on a Windows server."""
     def __init__(self, host: str, port: int, username: str,
                  remote_tapih_path: str, remote_work_dir: str):
         self.host = host
@@ -26,6 +27,7 @@ class RemoteRunner:
         self.sftp: paramiko.SFTPClient | None = None
 
     def connect(self):
+        """Establish SSH and SFTP connections using system SSH agent keys."""
         self.client = paramiko.SSHClient()
         self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
         self.client.connect(
@@ -82,6 +84,7 @@ class RemoteRunner:
                 self._upload_dir(local_path, remote_path)
 
     def upload_configs(self, local_tapih_path: str, batch_name: str):
+        """Upload params.xml, Scenarios/, and TestCases/ to the remote batch directory."""
         remote_tapih = _sftp(self.remote_tapih_path)
         remote_batch = f"{remote_tapih}/batchs/{batch_name}"
 
@@ -102,6 +105,7 @@ class RemoteRunner:
         return self.client.exec_command(f'powershell -NoProfile -EncodedCommand {encoded}')
 
     def start_run(self, batch_name: str) -> int:
+        """Launch tapih as a detached process on the remote server; return its PID."""
         remote_results = _win(self.remote_work_dir) + '\\results'
         self._ensure_remote_dir(_sftp(self.remote_work_dir) + '/results')
         log_path = _win(self.get_remote_log_path())
@@ -154,6 +158,7 @@ class RemoteRunner:
         return path if path else None
 
     def download_pdf(self, local_results_dir: str) -> str | None:
+        """Download the generated PDF report from the remote server."""
         remote_pdf = self.find_remote_pdf()
         if not remote_pdf:
             return None
@@ -166,6 +171,7 @@ class RemoteRunner:
         self._ps(f'Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue')
 
     def test_connection(self) -> bool:
+        """Verify SSH connectivity by running a simple echo command."""
         try:
             self.connect()
             _, stdout, _ = self._ps('Write-Output ok')

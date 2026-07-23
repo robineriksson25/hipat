@@ -6,9 +6,10 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 from controllers.main_controller import Controller
-from backend.variables import VAR_DEFS_PVA
+from backend.variables import VAR_DEFS_PVA, VAR_DEFS
 from backend.plotters import PlotType
 class AnalysisEditor(QWidget):
+    """Editor for creating, configuring, and managing test case definitions."""
     def __init__(self, main_controller: Controller):
         super().__init__()
         self.main_controller = main_controller
@@ -63,6 +64,19 @@ class AnalysisEditor(QWidget):
         self.param_group = QGroupBox("TestCase Operational Parameters [No Test Case Selected]")
         form_container = QVBoxLayout(self.param_group)
         
+        # Test Case Type selector
+        type_layout = QFormLayout()
+        self.combo_tc_type = QComboBox()
+        self.combo_tc_type.addItems(["standard", "mc_chi2"])
+        self.combo_tc_type.currentIndexChanged.connect(self._on_type_changed)
+        type_layout.addRow("Test Case Type:", self.combo_tc_type)
+        form_container.addLayout(type_layout)
+
+        # === Standard-mode fields ===
+        self.standard_widget = QWidget()
+        standard_layout = QVBoxLayout(self.standard_widget)
+        standard_layout.setContentsMargins(0, 0, 0, 0)
+
         # Structural variables
         struct_layout = QFormLayout()
         self.combo_direction = QComboBox()
@@ -78,7 +92,7 @@ class AnalysisEditor(QWidget):
 
         
         self.txt_time_slice = QLineEdit()
-        self.txt_time_slice.setText("[120:]")
+        self.txt_time_slice.setText("[120::]")
         self.txt_time_slice.textChanged.connect(self.auto_commit_current_form)
         struct_layout.addRow("Time Slice Filter:", self.txt_time_slice)
 
@@ -94,7 +108,7 @@ class AnalysisEditor(QWidget):
         self.spin_smoothing.setValue(1)
         self.spin_smoothing.valueChanged.connect(self.auto_commit_current_form)
         struct_layout.addRow("Smoothing Window:", self.spin_smoothing)
-        form_container.addLayout(struct_layout)
+        standard_layout.addLayout(struct_layout)
         
         # Sub-lists: Variables & Plots side by side
         lists_layout = QHBoxLayout()
@@ -119,7 +133,60 @@ class AnalysisEditor(QWidget):
         plot_layout.addWidget(self.list_plots)
         lists_layout.addWidget(plot_group)
         
-        form_container.addLayout(lists_layout)
+        standard_layout.addLayout(lists_layout)
+        form_container.addWidget(self.standard_widget)
+
+        # === MC Chi-2 mode fields ===
+        self.mc_widget = QWidget()
+        mc_layout = QVBoxLayout(self.mc_widget)
+        mc_layout.setContentsMargins(0, 0, 0, 0)
+
+        mc_form = QFormLayout()
+        self.txt_mc_description = QLineEdit()
+        self.txt_mc_description.setPlaceholderText("e.g., Monte Carlo Chi2 PVA test")
+        self.txt_mc_description.textChanged.connect(self.auto_commit_current_form)
+        mc_form.addRow("Description:", self.txt_mc_description)
+
+        self.spin_mc_begin_time = QSpinBox()
+        self.spin_mc_begin_time.setRange(0, 999999)
+        self.spin_mc_begin_time.setValue(120)
+        self.spin_mc_begin_time.setSpecialValueText("None")
+        self.spin_mc_begin_time.valueChanged.connect(self.auto_commit_current_form)
+        mc_form.addRow("Begin Time (s):", self.spin_mc_begin_time)
+
+        self.spin_mc_end_time = QSpinBox()
+        self.spin_mc_end_time.setRange(0, 999999)
+        self.spin_mc_end_time.setValue(0)
+        self.spin_mc_end_time.setSpecialValueText("None")
+        self.spin_mc_end_time.valueChanged.connect(self.auto_commit_current_form)
+        mc_form.addRow("End Time (s):", self.spin_mc_end_time)
+
+        self.spin_mc_tirages_opti = QSpinBox()
+        self.spin_mc_tirages_opti.setRange(1, 10000)
+        self.spin_mc_tirages_opti.setValue(500)
+        self.spin_mc_tirages_opti.valueChanged.connect(self.auto_commit_current_form)
+        mc_form.addRow("Optimal Draws:", self.spin_mc_tirages_opti)
+
+        self.spin_mc_tirages_min = QSpinBox()
+        self.spin_mc_tirages_min.setRange(1, 10000)
+        self.spin_mc_tirages_min.setValue(50)
+        self.spin_mc_tirages_min.valueChanged.connect(self.auto_commit_current_form)
+        mc_form.addRow("Minimum Draws:", self.spin_mc_tirages_min)
+
+        mc_layout.addLayout(mc_form)
+
+        mc_var_group = QGroupBox("Variables")
+        mc_var_layout = QVBoxLayout(mc_var_group)
+        self.list_mc_vars = QListWidget()
+        self.list_mc_vars.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        for var_item in VAR_DEFS.keys():
+            self.list_mc_vars.addItem(var_item)
+        self.list_mc_vars.itemSelectionChanged.connect(self.auto_commit_current_form)
+        mc_var_layout.addWidget(self.list_mc_vars)
+        mc_layout.addWidget(mc_var_group)
+
+        form_container.addWidget(self.mc_widget)
+        self.mc_widget.setVisible(False)
         
         # Linked Input Scenario assignment framework 
         scen_link_group = QGroupBox("Linked Input Scenarios Assignment")
@@ -198,10 +265,26 @@ class AnalysisEditor(QWidget):
             self.active_scenarios_list.clear()
 
     def get_form_state(self) -> dict:
+        tc_type = self.combo_tc_type.currentText()
+        selected_scenarios = [self.active_scenarios_list.item(i).text() for i in range(self.active_scenarios_list.count())]
+        
+        if tc_type == "mc_chi2":
+            selected_mc_vars = [item.text() for item in self.list_mc_vars.selectedItems()]
+            return {
+                "type": "mc_chi2",
+                "description": self.txt_mc_description.text().strip(),
+                "begin_time": self.spin_mc_begin_time.value() or None,
+                "end_time": self.spin_mc_end_time.value() or None,
+                "nb_tirages_opti": self.spin_mc_tirages_opti.value(),
+                "nb_tirages_min": self.spin_mc_tirages_min.value(),
+                "vars": selected_mc_vars,
+                "listInputScen": selected_scenarios,
+            }
+        
         selected_vars = [item.text() for item in self.list_vars.selectedItems()]
         selected_plots = [item.text() for item in self.list_plots.selectedItems()]
-        selected_scenarios = [self.active_scenarios_list.item(i).text() for i in range(self.active_scenarios_list.count())]
         return {
+            "type": "standard",
             "direction": self.combo_direction.currentText(),
             "n_sigma": self.spin_n_sigma.value(),
             "resync": self.chk_resync.isChecked(),
@@ -213,49 +296,91 @@ class AnalysisEditor(QWidget):
         }
 
     def load_test_case_to_form(self, name: str):
+        """Populate the form fields from the stored state of the named test case."""
         self.param_group.setTitle(f"TestCase Parameters [{name}]")
         state = self.controller.test_case_states.get(name, {
-            "direction": "merge", "n_sigma": 5, "resync": False, "smoothing": 0, "timeSlice": "[120:]", "vars": [], "plots": [], "listInputScen": []
+            "type": "standard", "direction": "merge", "n_sigma": 5, "resync": False, "smoothing": 0, "timeSlice": "[120::]", "vars": [], "plots": [], "listInputScen": []
         })
+
+        tc_type = state.get("type", "standard")
         
-        self.combo_direction.blockSignals(True)
-        self.spin_n_sigma.blockSignals(True)
-        self.chk_resync.blockSignals(True)
-        self.spin_smoothing.blockSignals(True)
-        self.txt_time_slice.blockSignals(True)
-        self.list_vars.blockSignals(True)
-        self.list_plots.blockSignals(True)
-        
-        self.combo_direction.setCurrentText(state.get("direction", "merge"))
-        self.spin_n_sigma.setValue(state.get("n_sigma", 5))
-        self.chk_resync.setChecked(state.get("resync", False))
-        self.spin_smoothing.setValue(state.get("smoothing", 0))
-        self.txt_time_slice.setText(state.get("timeSlice", "[120:]"))
-        
-        for i in range(self.list_vars.count()):
-            item = self.list_vars.item(i)
-            item.setSelected(item.text() in state.get("vars", []))
+        self.combo_tc_type.blockSignals(True)
+        self.combo_tc_type.setCurrentText(tc_type)
+        self.combo_tc_type.blockSignals(False)
+        self._update_type_visibility(tc_type)
+
+        if tc_type == "mc_chi2":
+            self.txt_mc_description.blockSignals(True)
+            self.spin_mc_begin_time.blockSignals(True)
+            self.spin_mc_end_time.blockSignals(True)
+            self.spin_mc_tirages_opti.blockSignals(True)
+            self.spin_mc_tirages_min.blockSignals(True)
+            self.list_mc_vars.blockSignals(True)
+
+            self.txt_mc_description.setText(state.get("description", ""))
+            self.spin_mc_begin_time.setValue(state.get("begin_time") or 0)
+            self.spin_mc_end_time.setValue(state.get("end_time") or 0)
+            self.spin_mc_tirages_opti.setValue(state.get("nb_tirages_opti", 500))
+            self.spin_mc_tirages_min.setValue(state.get("nb_tirages_min", 50))
+
+            for i in range(self.list_mc_vars.count()):
+                item = self.list_mc_vars.item(i)
+                item.setSelected(item.text() in state.get("vars", []))
+
+            self.txt_mc_description.blockSignals(False)
+            self.spin_mc_begin_time.blockSignals(False)
+            self.spin_mc_end_time.blockSignals(False)
+            self.spin_mc_tirages_opti.blockSignals(False)
+            self.spin_mc_tirages_min.blockSignals(False)
+            self.list_mc_vars.blockSignals(False)
+        else:
+            self.combo_direction.blockSignals(True)
+            self.spin_n_sigma.blockSignals(True)
+            self.chk_resync.blockSignals(True)
+            self.spin_smoothing.blockSignals(True)
+            self.txt_time_slice.blockSignals(True)
+            self.list_vars.blockSignals(True)
+            self.list_plots.blockSignals(True)
             
-        for i in range(self.list_plots.count()):
-            item = self.list_plots.item(i)
-            item.setSelected(item.text() in state.get("plots", []))
+            self.combo_direction.setCurrentText(state.get("direction", "merge"))
+            self.spin_n_sigma.setValue(state.get("n_sigma", 5))
+            self.chk_resync.setChecked(state.get("resync", False))
+            self.spin_smoothing.setValue(state.get("smoothing", 0))
+            self.txt_time_slice.setText(state.get("timeSlice", "[120::]"))
             
+            for i in range(self.list_vars.count()):
+                item = self.list_vars.item(i)
+                item.setSelected(item.text() in state.get("vars", []))
+                
+            for i in range(self.list_plots.count()):
+                item = self.list_plots.item(i)
+                item.setSelected(item.text() in state.get("plots", []))
+            
+            self.combo_direction.blockSignals(False)
+            self.spin_n_sigma.blockSignals(False)
+            self.chk_resync.blockSignals(False)
+            self.spin_smoothing.blockSignals(False)
+            self.txt_time_slice.blockSignals(False)
+            self.list_vars.blockSignals(False)
+            self.list_plots.blockSignals(False)
+
         self.active_scenarios_list.clear()
         self.active_scenarios_list.addItems(state.get("listInputScen", []))
-        
-        self.combo_direction.blockSignals(False)
-        self.spin_n_sigma.blockSignals(False)
-        self.chk_resync.blockSignals(False)
-        self.spin_smoothing.blockSignals(False)
-        self.txt_time_slice.blockSignals(False)
-        self.list_vars.blockSignals(False)
-        self.list_plots.blockSignals(False)
 
     def auto_commit_current_form(self):
         current_item = self.tc_list_widget.currentItem()
         if current_item:
             name = current_item.text()
             self.controller.test_case_states[name] = self.get_form_state()
+
+    def _on_type_changed(self, index: int):
+        tc_type = self.combo_tc_type.currentText()
+        self._update_type_visibility(tc_type)
+        self.auto_commit_current_form()
+
+    def _update_type_visibility(self, tc_type: str):
+        self.standard_widget.setVisible(tc_type == "standard")
+        self.mc_widget.setVisible(tc_type == "mc_chi2")
 
     def refresh_available_scenarios(self):
         self.import_list_widget.clear()
@@ -334,10 +459,38 @@ class AnalysisEditor(QWidget):
             for i in range(self.tc_list_widget.count()):
                 if self.tc_list_widget.item(i).text() == prev_name:
                     self.tc_list_widget.setCurrentRow(i)
+                    self.load_test_case_to_form(prev_name)
                     break
         elif self.tc_list_widget.count() > 0:
             self.tc_list_widget.setCurrentRow(0)
-            self.load_test_case_to_form(self.tc_list_widget.currentItem().text())
+            self.load_test_case_to_form(self.tc_list_widget.item(0).text())
+        else:
+            self.param_group.setTitle("TestCase Operational Parameters [No Test Case Selected]")
+            self.combo_direction.blockSignals(True)
+            self.spin_n_sigma.blockSignals(True)
+            self.chk_resync.blockSignals(True)
+            self.spin_smoothing.blockSignals(True)
+            self.txt_time_slice.blockSignals(True)
+            self.list_vars.blockSignals(True)
+            self.list_plots.blockSignals(True)
+            
+            self.combo_direction.setCurrentIndex(0)
+            self.spin_n_sigma.setValue(5)
+            self.chk_resync.setChecked(False)
+            self.spin_smoothing.setValue(0)
+            self.txt_time_slice.setText("[120::]")
+            
+            self.list_vars.clearSelection()
+            self.list_plots.clearSelection()
+            self.active_scenarios_list.clear()
+            
+            self.combo_direction.blockSignals(False)
+            self.spin_n_sigma.blockSignals(False)
+            self.chk_resync.blockSignals(False)
+            self.spin_smoothing.blockSignals(False)
+            self.txt_time_slice.blockSignals(False)
+            self.list_vars.blockSignals(False)
+            self.list_plots.blockSignals(False)
 
     def sync_view_to_controller(self):
         self.auto_commit_current_form()

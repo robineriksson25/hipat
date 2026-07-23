@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from PySide6.QtWidgets import QMessageBox
 from PySide6.QtCore import QTimer
-from controllers.tab_controllers import ScenarioController, AnalysisController, OptionController, OptionHandler
+from controllers.tab_controllers import ScenarioController, AnalysisController, OptionController, OptionHandler, ScenarioTreeController
 from gui.editors.xml_editor import InlineXMLEditor
 import linker.tapih_interface as tp
 from shutil import rmtree
@@ -20,10 +20,12 @@ if TYPE_CHECKING:
     import windows.app as ap
 
 class Controller:
+    """Central application controller managing project state, file paths, and execution."""
     def __init__(self, home: str):
         self.scenarioController = ScenarioController()
         self.analysisController = AnalysisController()
         self.optionController = OptionController()
+        self.scenarioTreeController = ScenarioTreeController()
         self.optionHandler = OptionHandler(self)
         self.app: ap.HiPATStudio
         self.hipat_home = home
@@ -32,38 +34,59 @@ class Controller:
         self.data = {}
         self.workspace_scenarios = []
         self.active_input_stream = "log_txt"
-        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params"]}
+        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params", "cloning_template"]}
         self.selected_option = ""
         self.project_options = set()
         self.postpro_editor: InlineXMLEditor
         self.gendi_editor: InlineXMLEditor
         self.test_running = False
         self.process = None
+        self.preferences_path = os.path.join(self.hipat_home, "preferences.json")
+
+    def save_preferences(self):
+        try:
+            prefs = {}
+            if os.path.exists(self.preferences_path):
+                with open(self.preferences_path, 'r', encoding='utf-8') as f:
+                    prefs = json.load(f)
+            prefs["last_project"] = self.current_project_path
+            with open(self.preferences_path, 'w', encoding='utf-8') as f:
+                json.dump(prefs, f, indent=4)
+        except Exception as e:
+            _logger.error(f"Failed to save preferences: {e}")
 
     @property
     def has_project(self) -> bool:
         return self.current_project_path is not None
 
     def new_project(self, path: str):
+        """Initialize a fresh project at the given path and configure tapih."""
+        if self.test_running:
+            self.kill_running_process()
+        self.test_running = False
         self.current_project_path = path
         self.tapih = tp.TapihInterface(self)
         self.workspace_scenarios = []
-        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params"]}
+        self.active_input_stream = "log_txt"
+        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params", "cloning_template"]}
+        self.selected_option = ""
         self.scenarioController.set_state({})
         self.analysisController.set_state({})
         self.optionController.set_state({})
+        self.scenarioTreeController.set_state({"base_scenario": None, "nodes": {}})
         self.project_options = set()
-        self.save_project_payload()
         self.tapih.new_project()
+        self.save_project_payload()
+        self.save_preferences()
         self.app.on_project_loaded()
-        self.app.execution_tab.show_pdf()
 
     def open_project(self, path: str):
+        """Load an existing project from disk and refresh the UI."""
         self.current_project_path = path
         self.tapih = tp.TapihInterface(self)
         self.load_project_payload(path)
+        self.save_preferences()
         self.app.on_project_loaded()
-        self.app.execution_tab.show_pdf()
 
     def register_option(self, name: str):
             """Register a new option name."""
@@ -135,11 +158,9 @@ class Controller:
                 self.save_project_payload()
     
     def save_project_payload(self):
+        """Serialize all project state (scenarios, test cases, options) to disk."""
         if not self.has_project:
             return
-
-        if hasattr(self, 'app') and self.app and hasattr(self.app, 'tab_analysis'):
-            self.app.tab_analysis.sync_view_to_controller()
         
         opt_dir = os.path.join(self.current_project_path, "options")
         scen_dir = os.path.join(self.current_project_path, "scenarios")
@@ -175,7 +196,8 @@ class Controller:
             payload = {
                 "scenario_name": name,
                 "common_options": common_options,
-                "custom_options": custom_options
+                "custom_options": custom_options,
+                "frozen": state.get("frozen", False)
             }
 
             with open(scen_filepath, 'w') as f:
@@ -202,6 +224,14 @@ class Controller:
             active_tc = list(analysis_state.keys())[0]
 
 
+        # Save sntr.json
+        sntr_path = os.path.join(self.current_project_path, "sntr.json")
+        try:
+            with open(sntr_path, 'w') as f:
+                json.dump(self.scenarioTreeController.get_state(), f, indent=2)
+        except Exception as e:
+            _logger.error(f"Failed to write sntr.json: {e}")
+
         # Update payload
         payload = {
             "file_paths": self.file_paths,
@@ -222,6 +252,7 @@ class Controller:
             return f"[ERROR] Could not write project index JSON: {e}"
          
     def load_project_payload(self, source_dir: str):
+        """Deserialize project state from a project directory."""
         main_json_path = os.path.join(source_dir, "project.json")
         if not os.path.exists(main_json_path):
             QMessageBox.critical(self.app, "Read Error", "Core project.json configuration index missing.")
@@ -234,7 +265,6 @@ class Controller:
             self.file_paths = self.data.get("file_paths", self.file_paths)
             self.active_input_stream = self.data.get("active_input_stream", "log_txt")
             self.workspace_scenarios = self.data.get("workspace_scenarios", [])
-            self.app.update_on_load()
 
             # Deserialize Scenario Configurations
             suite_data = self.data.get("suite_config", {})
@@ -255,7 +285,8 @@ class Controller:
                         "custom_options": scen_payload.get(
                             "custom_options",
                             {}
-                        )
+                        ),
+                        "frozen": scen_payload.get("frozen", False)
                     }
             self.scenarioController.set_state(loaded_scenario_states)
             
@@ -285,33 +316,46 @@ class Controller:
                         loaded_opt_states[name] = opt_payload
             self.optionController.set_state(loaded_opt_states)
 
-            # Sync to the editors
-            if hasattr(self, 'app') and self.app:
-                if hasattr(self.app, 'tab_analysis'):
-                    self.app.tab_analysis.load_state_from_controller()
-                    if active_tc and active_tc in loaded_tc_states:
-                        for i in range(self.app.tab_analysis.tc_list_widget.count()):
-                            if self.app.tab_analysis.tc_list_widget.item(i).text() == active_tc:
-                                self.app.tab_analysis.tc_list_widget.setCurrentRow(i)
-                                self.app.tab_analysis.load_test_case_to_form(active_tc)
-                                break
-                if hasattr(self.app, 'tab_suite'):
-                    self.app.tab_suite.refresh_list()
+            # Load sntr.json best-effort
+            sntr_path = os.path.join(source_dir, "sntr.json")
+            if os.path.exists(sntr_path):
+                try:
+                    with open(sntr_path, 'r') as f:
+                        sntr_state = json.load(f)
+                    # Verify nodes against workspace configurations to mark invalid nodes
+                    if "nodes" in sntr_state:
+                        for node_id, node_data in sntr_state["nodes"].items():
+                            num_invalid = 0
+                            if sntr_state.get("base_scenario") not in loaded_scenario_states:
+                                num_invalid += 1
+                            for opt, val in node_data.get("option_assignments", {}).items():
+                                if opt not in self.project_options:
+                                    num_invalid += 1
+                            node_data["is_invalid"] = num_invalid > 0
+                    self.scenarioTreeController.set_state(sntr_state)
+                except Exception as e:
+                    _logger.error(f"Failed to load sntr.json: {e}")
+                    self.scenarioTreeController.set_state({"base_scenario": None, "nodes": {}})
+            else:
+                self.scenarioTreeController.set_state({"base_scenario": None, "nodes": {}})
 
             self.app.statusBar().showMessage(f"Project loaded successfully.", 3000)
         except Exception as e:
             QMessageBox.critical(self.app, "Read Error", f"Could not map target project contents:\n{str(e)}")
 
     def delete_project(self):
+        """Remove the project directory and clean up tapih batch configuration."""
         rmtree(self.current_project_path)
         self.tapih.delete_project()
         self.current_project_path = None
+        self.save_preferences()
         self.tapih = None
         self.workspace_scenarios = []
         self.project_options = set()
         self.scenarioController.set_state({})
         self.analysisController.set_state({})
         self.optionController.set_state({})
+        self.scenarioTreeController.set_state({"base_scenario": None, "nodes": {}})
         self.app.on_project_closed()
 
     def register_scenario(self, name: str):
@@ -415,7 +459,7 @@ class Controller:
             if scen_name in suite_state:
                 scen_data = suite_state[scen_name]
                 common_opts = scen_data.get("common_options", {})
-                total_n += common_opts.get("n", 0)
+                total_n += common_opts.get("n", 0) + 1
                 
         return total_n
     

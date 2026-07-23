@@ -14,6 +14,7 @@ from threading import Event
 _logger = logging.getLogger(__name__)
 
 class TapihInterface:
+    """Bridges HiPAT project configuration to tapih batch execution."""
     def __init__(self, controller: Controller):
         self.controller = controller
         self.proj_path = self.controller.current_project_path
@@ -26,6 +27,7 @@ class TapihInterface:
         self.params_xml = op.join(self.tapih_path, 'params.xml')
 
     def new_project(self):
+        """Create the batch directory structure and register in params.xml."""
         mkdir(self.batch_path)
         mkdir(op.join(self.batch_path, 'Scenarios'))
         mkdir(op.join(self.batch_path, 'TestCases'))
@@ -35,17 +37,20 @@ class TapihInterface:
         params.save_config(tree, self.params_xml)
 
     def delete_project(self):
+        """Remove the batch directory and unregister from params.xml."""
         rmtree(self.batch_path)
         tree = params.load_config(self.params_xml)
         params.remove_batch(tree, self.batch_name)
         params.save_config(tree, self.params_xml)
         
     def config(self, skips):
+        """Generate all tapih configuration files (params, scenarios, test cases)."""
         self.gen_params_xml(skips)
         self.gen_scenarios()
         self.gen_TC_py()
     
     def run_detached(self) -> subprocess.Popen:
+        """Launch tapih as a detached background process and return the Popen handle."""
         results_dir = op.join(self.proj_path, 'results')
         data_dir = self.tapih_path
         env = os.environ.copy()
@@ -65,6 +70,7 @@ class TapihInterface:
         return proc
     
     def gen_params_xml(self, skips):
+        """Update params.xml with current batch scenarios and skip settings."""
         tree = params.load_config(self.params_xml)
         target_scenarios = [f"TS_{scen_name}.py" for scen_name in self.controller.run_scens]
 
@@ -74,12 +80,14 @@ class TapihInterface:
         params.save_config(tree, self.params_xml)
 
     def gen_scenarios(self):
+        """Generate scenario .py files from project config, applying option patches."""
         with open(op.join(self.proj_path, 'project.json'), encoding='utf-8') as f:
             proj_kw = json.load(f)
         
         active_input_stream = proj_kw['active_input_stream']
         postpro_params = proj_kw['file_paths']['postpro_params']
         gendi_params = proj_kw['file_paths']['gendi_params']
+        cloning_template = proj_kw['file_paths'].get('cloning_template', '')
         inputFile = proj_kw['file_paths'][active_input_stream]
 
         try:
@@ -93,6 +101,10 @@ class TapihInterface:
         except Exception as e:
             _logger.error(f"Error reading base XMLs: {e}")
             return
+
+        import glob
+        for old_scen in glob.glob(op.join(self.batch_path, 'Scenarios', 'TS_*.py')):
+            os.remove(old_scen)
 
         for scen in self.controller.run_scens:
             with open(op.join(self.proj_path, 'scenarios', scen + '.scen.json'), encoding='utf-8') as f:
@@ -116,26 +128,36 @@ class TapihInterface:
             params.write_xml(postpro_new_path, scen_postpro)
 
             with open(op.join(self.batch_path, 'Scenarios', f'TS_{scen}.py'), 'w', encoding='utf-8') as f:
-                f.write(TS_PY(scen, active_input_stream, inputFile, gendi_new_path, postpro_new_path, scen_kw))
+                f.write(TS_PY(scen, active_input_stream, inputFile, gendi_new_path, postpro_new_path, scen_kw, cloning_template))
 
     def gen_TC_py(self):
+        """Generate test case .py files from project test case JSON configurations."""
+        import glob
+        for old_tc in glob.glob(op.join(self.batch_path, 'TestCases', 'TC_*.py')):
+            os.remove(old_tc)
+
         for test_case in self.controller.run_tcs:
             with open(op.join(self.proj_path, 'testcases', test_case + '.tc.json'), encoding='utf-8') as f:
                 kw = json.load(f)
 
+            tc_type = kw.get("type", "standard")
+
             with open(op.join(self.batch_path, 'TestCases', f'TC_{test_case}.py'), 'w', encoding='utf-8') as f:
-                scen_names = kw['listInputScen']
-                f.write(TC_BEGIN(test_case))
-                for scen_name in scen_names:
-                    scen_kw = kw
-                    scen_kw['listInputScen'] = [scen_name]
-                    f.write(TC_SCEN_INSTANCE(scen_name, scen_kw))
-                f.write(TC_COMPARE(scen_names))
+                if tc_type == "mc_chi2":
+                    f.write(TC_MC_CHI2(test_case, kw))
+                else:
+                    scen_names = kw['listInputScen']
+                    f.write(TC_BEGIN(test_case))
+                    for scen_name in scen_names:
+                        scen_kw = kw
+                        scen_kw['listInputScen'] = [scen_name]
+                        f.write(TC_SCEN_INSTANCE(scen_name, scen_kw))
+                    f.write(TC_COMPARE(scen_names))
 
 
 
 
-TS_PY = lambda scen, active_input_stream, inputFile, gendi_new_path, postpro_new_path, scen_kw: f"""\
+TS_PY = lambda scen, active_input_stream, inputFile, gendi_new_path, postpro_new_path, scen_kw, cloning_template: f"""\
 from tapih import scen
 from backend.ScenGenerator import ScenGenerator
 class TS_{scen}(scen.ScenPPins):
@@ -146,6 +168,7 @@ class TS_{scen}(scen.ScenPPins):
         inputFile=r"{inputFile}", 
         gendi_params=r"{gendi_new_path}",
         postpro_params=r"{postpro_new_path}", 
+        cloning_template=r"{cloning_template}",
         common_kw={scen_kw["common_options"]})
 """
 
@@ -166,4 +189,16 @@ TC_SCEN_INSTANCE = lambda scen_name, kw: f"""\
 
 TC_COMPARE = lambda scen_names: f"""\
         {scen_names[-1]}.gen_testCase(others = [{', '.join(scen_names[:-1])}])
+"""
+
+TC_MC_CHI2 = lambda tc_name, kw: f"""\
+from backend.TMPLT_TC_MC_CHI2 import TMPLT_TC_MC_CHI2
+class TC_{tc_name}(TMPLT_TC_MC_CHI2):
+    DESCRIPTION = {kw.get('description', tc_name)!r}
+    SCENARIOS = {['TS_' + s for s in kw.get('listInputScen', [])]!r}
+    VARIABLES = {kw.get('vars', [])!r}
+    BEGIN_TIME = {kw.get('begin_time', None)!r}
+    END_TIME = {kw.get('end_time', None)!r}
+    NB_TIRAGES_OPTI = {kw.get('nb_tirages_opti', 500)!r}
+    NB_TIRAGES_MIN = {kw.get('nb_tirages_min', 50)!r}
 """

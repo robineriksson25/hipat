@@ -45,6 +45,7 @@ class XMLHighlighter(QSyntaxHighlighter):
 
 
 class InlineXMLEditor(QWidget):
+    """Editable XML view with syntax highlighting and option-based patching."""
     def __init__(self, title, file_key, controller: Controller, mode, parent=None):
         super().__init__(parent)
         self.title = title
@@ -98,6 +99,7 @@ class InlineXMLEditor(QWidget):
             self.editor.setReadOnly(True)
 
     def save_xml_content(self):
+        """Validate and return the editor's XML content, or None on parse error."""
         if not self.current_file_path or self.editor.isReadOnly():
             return
 
@@ -116,6 +118,7 @@ class InlineXMLEditor(QWidget):
         return xml_text
 
     def apply_selected_option(self, xml_bytes):
+        """Patch base XML bytes with the currently selected option's diff."""
         with open(os.path.join(self.controller.current_project_path, 'options', self.controller.selected_option + '.opt.json'), encoding='utf-8') as f:
             opt_kw = json.load(f)
         return patch_xml_from_diff(opt_kw[f"{self.mode}_diff"], xml_bytes)

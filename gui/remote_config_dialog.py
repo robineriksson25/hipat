@@ -8,6 +8,7 @@ from linker.remote_runner import RemoteRunner
 
 
 class RemoteConfigDialog(QDialog):
+    """Dialog for configuring SSH connection settings for remote test execution."""
     def __init__(self, project_path: str, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Remote Server Configuration")

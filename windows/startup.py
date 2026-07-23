@@ -3,6 +3,7 @@ from PySide6.QtCore import Qt
 import os
 
 class HiPATStartupDialog(QDialog):
+    """Launcher dialog for creating or opening a HiPAT project."""
     def __init__(self):
         super().__init__()
         self.setWindowTitle("HiPAT Launcher")

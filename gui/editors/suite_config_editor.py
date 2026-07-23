@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
 from gui.editors.xml_editor import InlineXMLEditor
 class SuiteConfigEditor(QWidget):
+    """Editor for managing scenario configurations and their custom option assignments."""
     def __init__(self, main_controller: Controller):
         super().__init__()
         
@@ -118,7 +119,7 @@ class SuiteConfigEditor(QWidget):
         
 
         options_layout.addWidget(self.custom_option_group)
-        split_layout.addLayout(options_layout)
+        split_layout.addLayout(options_layout, stretch=1)
         # split_layout.addWidget(self.custom_option_group, stretch=1)
         
         # Right side of the split: Left completely empty per your requirements
@@ -142,7 +143,7 @@ class SuiteConfigEditor(QWidget):
         split_layout.addWidget(self.right_group, stretch=10)
         right_panel.addLayout(split_layout)
 
-        main_layout.addLayout(right_panel, stretch=3)
+        main_layout.addLayout(right_panel, stretch=5)
     
     def handle_add_custom_option(self):
         name, ok = QInputDialog.getText(self, "Add Scenario Option", "Option name:")
@@ -239,6 +240,8 @@ class SuiteConfigEditor(QWidget):
                 }
                 )
 
+            is_frozen = state.get("frozen", False)
+            
             common_options = state.get("common_options", {})
             custom_options = state.get("custom_options", {})
             
@@ -248,6 +251,7 @@ class SuiteConfigEditor(QWidget):
             
             self.n_box.blockSignals(True)
             self.n_box.setValue(common_options.get("n", 1))
+            self.n_box.setEnabled(not is_frozen)
             self.n_box.blockSignals(False)
 
             for key, value in custom_options.items():
@@ -266,6 +270,7 @@ class SuiteConfigEditor(QWidget):
                 
                 is_checked = value if isinstance(value, bool) else str(value).strip().lower() == "true"
                 checkbox.setChecked(is_checked)
+                checkbox.setEnabled(not is_frozen)
                 checkbox.stateChanged.connect(self.auto_commit_current_form)
                 
                 layout.addWidget(label)
@@ -277,6 +282,13 @@ class SuiteConfigEditor(QWidget):
                 self.list_options.setItemWidget(item, container)
                 
             self.list_options.blockSignals(False)
+
+            self.btn_add_opt.setEnabled(not is_frozen)
+            self.btn_remove_opt.setEnabled(not is_frozen)
+            self.txt_scen_name.setEnabled(not is_frozen)
+            
+            if is_frozen:
+                self.custom_option_group.setTitle(f"Options for [{name}] (FROZEN - Tree Scenario)")
 
             self.create_xml_tabs()
 
@@ -292,7 +304,13 @@ class SuiteConfigEditor(QWidget):
         if current_item:
             name = current_item.text()
 
-            self.controller.scenario_states[name] = self.get_form_state()
+            state = self.controller.scenario_states.get(name, {})
+            if state.get("frozen", False):
+                return
+
+            new_state = self.get_form_state()
+            new_state["frozen"] = False
+            self.controller.scenario_states[name] = new_state
 
             self.main_controller.save_project_payload()
 
@@ -437,11 +455,32 @@ class SuiteConfigEditor(QWidget):
             for i in range(self.scen_list_widget.count()):
                 if self.scen_list_widget.item(i).text() == prev_name:
                     self.scen_list_widget.setCurrentRow(i)
-                    self.load_scenario_to_form(prev_name)  # <-- Added this line
+                    self.load_scenario_to_form(prev_name)
                     break
         elif self.scen_list_widget.count() > 0:
             self.scen_list_widget.setCurrentRow(0)
-            self.load_scenario_to_form(self.scen_list_widget.currentItem().text())
+            self.load_scenario_to_form(self.scen_list_widget.item(0).text())
+        else:
+            self.custom_option_group.setTitle("Custom Options for [No Scenario Selected]")
+            self.list_options.blockSignals(True)
+            self.list_options.clear()
+            self.list_options.blockSignals(False)
+            
+            self.n_box.blockSignals(True)
+            self.n_box.setValue(1)
+            self.n_box.setEnabled(False)
+            self.n_box.blockSignals(False)
+
+            self.btn_add_opt.setEnabled(False)
+            self.btn_remove_opt.setEnabled(False)
+            
+            # Switch XML Editors to unselected state
+            if hasattr(self.main_controller, 'postpro_editor') and self.main_controller.postpro_editor: 
+                self.main_controller.postpro_editor.editor.clear()
+                self.main_controller.postpro_editor.editor.setReadOnly(True)
+            if hasattr(self.main_controller, 'gendi_editor') and self.main_controller.gendi_editor: 
+                self.main_controller.gendi_editor.editor.clear()
+                self.main_controller.gendi_editor.editor.setReadOnly(True)
 
     def update_selected_option(self, current, previous):
         if not current:
@@ -449,8 +488,15 @@ class SuiteConfigEditor(QWidget):
         widget = self.list_options.itemWidget(current)
         if not widget:
             return
+
+        current_scen_item = self.scen_list_widget.currentItem()
+        is_frozen = False
+        if current_scen_item:
+            state = self.controller.scenario_states.get(current_scen_item.text(), {})
+            is_frozen = state.get("frozen", False)
+
         self.main_controller.selected_option = widget.label.text() #type: ignore
-        self.btn_save.setEnabled(True)
+        self.btn_save.setEnabled(not is_frozen)
         self.right_group.setTitle(f'Option Editor: [{self.main_controller.selected_option}]')
         self.create_xml_tabs()
 

@@ -10,10 +10,12 @@ if TYPE_CHECKING:
 
 
 class MonitorSignals(QObject):
+    """Qt signals for communicating execution progress to the UI thread."""
     progress = Signal(int, int, int)
 
 
 class Monitor:
+    """Tails the local tapih log file and emits progress counts per pipeline stage."""
     def __init__(self, execution_tab: ExecutionTab, resume: bool = False):
         self.execution_tab = execution_tab
         self.signals = MonitorSignals()
@@ -55,11 +57,13 @@ class Monitor:
             self._emit_progress()
 
     def observe(self):
+        """Start monitoring in a daemon thread."""
         t = Thread(target=self.monitor, daemon=True)
         t.start()
 
 
 class RemoteMonitor:
+    """Periodically polls a remote log file over SSH for execution progress."""
     def __init__(self, execution_tab: ExecutionTab, remote_runner: RemoteRunner):
         self.execution_tab = execution_tab
         self.remote_runner = remote_runner

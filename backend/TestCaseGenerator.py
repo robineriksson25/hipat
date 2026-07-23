@@ -10,7 +10,6 @@ from scipy.ndimage import uniform_filter1d
 
 _logger = logging.getLogger(__name__)
 
-
 DEFAULT_VALS = {'direction': 'merge',
                'n_sigma': 5,
                'vars': VAR_DEFS_PVA.keys(),
@@ -27,10 +26,12 @@ DIRECTIONS = {'merge': 'default',
         'backward': 'insBw'}
 
 def to_numpy(arr):
+    """Convert a qrunch array to numpy."""
     return arr.squeeze().value
 
 PLOT_HEIGHT = 3
 class TestCaseGenerator:
+    """Extracts multi-scenario statistics and generates comparison plots for a test case."""
     def __init__(self, testCase: tc.TcConfig, **kw):
         self.testCase = testCase
         self.fetch = Fetcher(DEFAULT_VALS, **kw).fetch
@@ -40,20 +41,20 @@ class TestCaseGenerator:
 
         self.direction = DIRECTIONS[self.fetch('direction')]
         self.testCase.tracker_id = None
-        del self.testCase.xpfContents[f'{self.testCase.listInputScen[0]}_V1'] #type: ignore
+        self.testCase.xpfContents.pop(f'{self.testCase.listInputScen[0]}_V1', None) #type: ignore
         self.variables = [VAR_DEFS[var_name] for var_name in self.fetch('vars')]
         self.timeSlice = self.fetch('timeSlice')
 
         self.data = self.get_data()
 
-    def get_data(self):
+    def get_data(self) -> dict[str, dict[str, np.ndarray]]:
+        """Load scenario XPF outputs and compute error statistics for all variables."""
         N = len(self.testCase.xpfContents) #type: ignore
         first_scenario = next(iter(self.testCase.xpfContents.values())) #type: ignore
         time = to_numpy(first_scenario[self.direction]["nav"]["mainNav_nav"]["date"].to("s"))
         time_idx = plotters.parse_time_slice(self.timeSlice, time)
         time = time[time_idx]
         T = len(time)
-
         data = {"N": N, "T": T, "time": time}
         for var in self.variables:
             values = np.empty((N, T))
@@ -83,7 +84,7 @@ class TestCaseGenerator:
             mean_sigma = np.mean(sigmas, axis=0)
 
             rms = np.sqrt(np.mean(errs**2, axis=0))
-                          
+            
             epsilon = np.mean((errs / sigmas)**2, axis=0)
 
             data[var.estim] = {"values": values, "errs": errs, "sigmas": sigmas, "norm_errs": norm_errs, 
@@ -91,7 +92,8 @@ class TestCaseGenerator:
                          "rms": rms, "epsilon": epsilon}
         return data
 
-    def gen_testCase(self, others:list[TestCaseGenerator] = []):
+    def gen_testCase(self, others:list[TestCaseGenerator] = []) -> None:
+        """Build matplotlib figures for all configured plot types and attach to analysis."""
         ana = self.testCase.analysis
         plots = self.fetch('plots')
 
@@ -125,8 +127,9 @@ class TestCaseGenerator:
                 
                 if plot not in (plotters.PlotType.ErrorCDF, plotters.PlotType.NormErrorCDF):
                     ax.set_xlabel("Time [s]")
-                    
+
             ana[j].plotter = {"Fig": fig}
+            ana[j].saveIFigs = True
             crit = ana[j].criterias[0]
             crit.operator = tc.OperatorType.GREATER_EQUAL
             crit.actualVal = xq(0)

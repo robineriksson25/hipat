@@ -7,15 +7,18 @@
                 <scen file_name="TS_no_correlated_noise.py" />
             </scenarios>
         </batch>
-        <batch name="server test" enabled="no" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
-            <scenarios />
-        </batch>
-        <batch name="Random Walk Debug" enabled="yes" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
+        <batch name="Random Walk Debug" enabled="yes" skipPPinsRun="yes" skipXpfNavDiffRun="yes" skipGenDiRun="yes" skipXpf2pyRun="yes" skipParamGen="yes" skipUdtExporterRun="yes">
             <scenarios>
                 <scen file_name="TS_corr_noise_kalman_fix.py" />
                 <scen file_name="TS_corr_noise_no_fix.py" />
                 <scen file_name="TS_no_correlated_noise.py" />
             </scenarios>
+        </batch>
+        <batch name="test" enabled="no" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
+            <scenarios />
+        </batch>
+        <batch name="new" enabled="no" skipPPinsRun="no" skipXpfNavDiffRun="no" skipGenDiRun="no" skipXpf2pyRun="no" skipParamGen="no">
+            <scenarios />
         </batch>
     </batches>
 </iXtasteParams>

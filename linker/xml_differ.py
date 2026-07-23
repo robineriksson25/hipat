@@ -3,12 +3,14 @@ from collections import defaultdict
 from operator import attrgetter
 
 def get_buckets(root):
+    """Group child elements by tag name."""
     buckets = defaultdict(list)
     for child in root:
         buckets[child.tag].append(child)
     return buckets
 
 def bin_diff(left: dict, right: dict, invert: bool = False):
+    """Find elements in right that have no counterpart in left (extras by tag count)."""
     if invert:
         left, right = right, left
 
@@ -26,6 +28,7 @@ def bin_diff(left: dict, right: dict, invert: bool = False):
     return diff
 
 def pair_common(left, right):
+    """Pair up elements common to both sides (excluding added/removed) by tag."""
     sort_by_tag = lambda x: sorted(x, key=attrgetter('tag'))
 
     diff_remove = bin_diff(left, right, invert = True)
@@ -57,6 +60,7 @@ def get_text_change(left, right):
     return None
 
 def tree_diff(left, right, indent = 0):
+    """Recursively generate human-readable diff instructions between two XML elements."""
     out = lambda string: indent * '\t' + string
     yield out(f'in {left.tag}:')
     indent += 1
@@ -90,6 +94,7 @@ def tree_diff(left, right, indent = 0):
             yield change
 
 def xml_diff(bytes_left, bytes_right):
+    """Compute a textual diff between two XML byte strings."""
     left = ET.fromstring(bytes_left.decode('utf-8'))
     right = ET.fromstring(bytes_right.decode('utf-8'))
 

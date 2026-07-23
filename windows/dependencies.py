@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 CONFIG_FILE = os.path.join("tapih", "config.xml")
 
 def check_dependencies() -> bool:
-    """Checks if config.xml contains valid, existing paths for the required fields."""
+    """Return True if config.xml contains valid paths for all required executables."""
     try:
         tree = ET.parse(CONFIG_FILE)
         root = tree.getroot()
@@ -35,15 +35,15 @@ class DependencyConfigDialog(QDialog):
     """Fallback window that prompts first-time users to bind core tool dependencies."""
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("First-Time Setup: Executable Dependencies")
-        self.setFixedSize(550, 260)
+        self.setWindowTitle("Setup: Executable Dependencies")
+        self.setFixedSize(550, 310)
         
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
         
-        title = QLabel("<h3>Missing Core Dependencies</h3>"
-                       "<p style='color:#555;'>Please specify the executable locations for the following required backend components:</p>")
+        title = QLabel("<h3>Test Dependencies</h3>"
+                       "<p style='color:#555;'>Please specify the executable locations for the following components:</p>")
         layout.addWidget(title)
         
         form = QFormLayout()
@@ -65,13 +65,43 @@ class DependencyConfigDialog(QDialog):
         btn_gendi.clicked.connect(lambda: self.pick_path("GenDI", self.txt_gendi))
         form.addRow("GenDI Executable:", self.create_file_row(self.txt_gendi, btn_gendi))
         
+        self.txt_udt = QLineEdit()
+        btn_udt = QPushButton("Browse...")
+        btn_udt.clicked.connect(lambda: self.pick_path("UdtExporterExe", self.txt_udt))
+        form.addRow("UDT Exporter (optional):", self.create_file_row(self.txt_udt, btn_udt))
+        
         layout.addLayout(form)
         layout.addSpacing(10)
         
-        self.btn_save = QPushButton("💾 Save Configuration & Continue")
+        self.btn_save = QPushButton("Save")
         self.btn_save.setStyleSheet("padding: 10px; font-weight: bold; background-color: #21ba45; color: white; border-radius: 4px;")
         self.btn_save.clicked.connect(self.handle_save)
         layout.addWidget(self.btn_save)
+
+        self._prefill_from_config()
+
+    def _prefill_from_config(self):
+        try:
+            tree = ET.parse(CONFIG_FILE)
+            root = tree.getroot()
+
+            pp_ins_el = root.find(".//paths/versionToTest[@name='ppIns']")
+            if pp_ins_el is not None and pp_ins_el.get("value"):
+                self.txt_ppIns.setText(pp_ins_el.get("value"))
+
+            xpf_el = root.find(".//paths/dependencies/dependency[@name='XpfNavDiff']")
+            if xpf_el is not None and xpf_el.get("value"):
+                self.txt_xpf.setText(xpf_el.get("value"))
+
+            gendi_el = root.find(".//paths/dependencies/dependency[@name='GenDI']")
+            if gendi_el is not None and gendi_el.get("value"):
+                self.txt_gendi.setText(gendi_el.get("value"))
+
+            udt_el = root.find(".//paths/dependencies/dependency[@name='UdtExporterExe']")
+            if udt_el is not None and udt_el.get("value"):
+                self.txt_udt.setText(udt_el.get("value"))
+        except Exception:
+            pass
 
     def create_file_row(self, line_edit: QLineEdit, button: QPushButton) -> QWidget:
         row = QWidget()
@@ -99,9 +129,14 @@ class DependencyConfigDialog(QDialog):
         p1 = self.txt_ppIns.text().strip()
         p2 = self.txt_xpf.text().strip()
         p3 = self.txt_gendi.text().strip()
+        p4 = self.txt_udt.text().strip()
         
         if not (p1 and os.path.exists(p1) and p2 and os.path.exists(p2) and p3 and os.path.exists(p3)):
-            QMessageBox.warning(self, "Invalid Paths", "All three paths must point to valid directories on your local machine.")
+            QMessageBox.warning(self, "Invalid Paths", "All three required paths must point to valid directories on your local machine.")
+            return
+        
+        if p4 and not os.path.exists(p4):
+            QMessageBox.warning(self, "Invalid Path", "The UDT Exporter path does not exist.")
             return
 
         try:
@@ -120,6 +155,14 @@ class DependencyConfigDialog(QDialog):
             gendi_el = root.find(".//paths/dependencies/dependency[@name='GenDI']")
             if gendi_el is not None:
                 gendi_el.set("value", p3)
+            
+            if p4:
+                udt_el = root.find(".//paths/dependencies/dependency[@name='UdtExporterExe']")
+                if udt_el is None:
+                    deps_el = root.find(".//paths/dependencies")
+                    if deps_el is not None:
+                        udt_el = ET.SubElement(deps_el, "dependency", name="UdtExporterExe", value="")
+                udt_el.set("value", p4)
             
             # Keep structural formatting intact
             if hasattr(ET, 'indent'):

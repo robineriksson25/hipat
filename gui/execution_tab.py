@@ -14,8 +14,9 @@ except ImportError:
 
 from controllers.main_controller import Controller
 from linker.monitor import Monitor
-
+from linker.xml_helper import DEFAULT_SKIPS
 class ExecutionTab(QWidget):
+    """UI tab for running test pipelines, tracking progress, and previewing PDF reports."""
     def __init__(self, main_controller: Controller):
         super().__init__()
         self.controller = main_controller
@@ -34,7 +35,7 @@ class ExecutionTab(QWidget):
         options_grid = QGridLayout()
         exec_config_layout = QVBoxLayout()
         options_grid.setSpacing(10)  # Clean spacing between checkboxes
-        exec_options = ['skipPPinsRun', 'skipXpfNavDiffRun', 'skipGenDiRun', 'skipXpf2pyRun', 'skipParamGen']
+        exec_options = list(DEFAULT_SKIPS.keys())
         self.checkboxes: dict[str, QCheckBox] = {}
         columns = 3
 
@@ -43,6 +44,7 @@ class ExecutionTab(QWidget):
             col = index % columns
             
             checkbox = QCheckBox(item_name)
+            checkbox.setChecked(DEFAULT_SKIPS[item_name] == "yes")
             self.checkboxes[item_name] = checkbox
             
             options_grid.addWidget(checkbox, row, col)
@@ -181,7 +183,7 @@ class ExecutionTab(QWidget):
         if not target_pdf:
             return
 
-        if PDF_SUPPORTED:
+        if PDF_SUPPORTED and hasattr(self, 'pdf_document'):
             self.pdf_document.load(str(target_pdf))
         else:
             QMessageBox.information(self, "Pipeline Run", f"File rendered outside browser framework context to:\n{target_pdf}")
@@ -210,15 +212,24 @@ class ExecutionTab(QWidget):
                 QMessageBox.critical(self, "Error", f"Failed to save the PDF report:\n{str(e)}")
 
     def refresh_test_cases(self):
+        """Reload the test case list from the controller."""
         self.execution_tc_list.clear()
         tcs = self.controller.get_available_test_cases()
         self.execution_tc_list.addItems(tcs)
+
+    def reset_for_new_project(self):
+        """Full reset of the execution tab for a new/different project."""
+        self.execution_tc_list.clear()
+        self._reset_execution_ui()
+        if PDF_SUPPORTED and hasattr(self, 'pdf_document'):
+            self.pdf_document.close()
 
     def handle_execution_selection_changed(self):
         selected_tcs = [item.text() for item in self.execution_tc_list.selectedItems()]
         self.resolve_dependencies(selected_tcs)
 
     def resolve_dependencies(self, selected_test_cases: list) -> list:
+        """Collect all scenario dependencies required by the selected test cases."""
         tc_dir = os.path.join(self.controller.current_project_path, "testcases")
         required_scenarios = set()
         
@@ -245,6 +256,7 @@ class ExecutionTab(QWidget):
             box.setChecked(checked)
 
     def on_exec_start(self, resume: bool = False, remote: bool = False):
+        """Prepare UI for an active run and start the log monitor."""
         self.controller.test_running = True
         self.btn_run.setEnabled(False)
         self.btn_run_remote.setEnabled(False)
@@ -258,6 +270,7 @@ class ExecutionTab(QWidget):
             self._monitor.observe()
 
     def on_exec_finished(self):
+        """Handle pipeline completion: reset UI and refresh the PDF preview."""
         if not self.controller.test_running:
             return
         self.controller.test_running = False
@@ -266,6 +279,7 @@ class ExecutionTab(QWidget):
         self.show_pdf() 
 
     def stop_execution(self):
+        """Kill the running process and reset the execution UI."""
         self.controller.kill_running_process()
         self._reset_execution_ui()
 
@@ -286,6 +300,7 @@ class ExecutionTab(QWidget):
         dialog.exec()
 
     def update_progress(self, gendi, ppins, navdiff):
+        """Update progress bars from monitor signal."""
         if not self.controller.test_running:
             return
         self.bars["GenDi"].setValue(gendi)

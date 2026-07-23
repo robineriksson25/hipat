@@ -3,6 +3,7 @@ import dataclasses as dc
 
 @dc.dataclass(frozen=True)
 class VarDef:
+    """Definition of a navigation variable linking estimation, error, and SD fields."""
     title: str
     sep: str
     estim: str
