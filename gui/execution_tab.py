@@ -233,17 +233,24 @@ class ExecutionTab(QWidget):
         tc_dir = os.path.join(self.controller.current_project_path, "testcases")
         required_scenarios = set()
         
-        for tc_label in selected_test_cases:
+        def _collect_scenarios(tc_label):
             tc_filepath = os.path.join(tc_dir, f"{tc_label}.tc.json")
-            if os.path.exists(tc_filepath):
-                try:
-                    with open(tc_filepath, 'r') as f:
-                        tc_payload = json.load(f)
-                        scens = tc_payload.get("listInputScen", []) # Extract target input arrays
-                        for s in scens:
-                            required_scenarios.add(s)
-                except Exception:
-                    pass
+            if not os.path.exists(tc_filepath):
+                return
+            try:
+                with open(tc_filepath, 'r') as f:
+                    tc_payload = json.load(f)
+                if tc_payload.get("type") == "compare":
+                    for ref_tc in tc_payload.get("compare_tcs", []):
+                        _collect_scenarios(ref_tc)
+                else:
+                    for s in tc_payload.get("listInputScen", []):
+                        required_scenarios.add(s)
+            except Exception:
+                pass
+
+        for tc_label in selected_test_cases:
+            _collect_scenarios(tc_label)
 
         return sorted(list(required_scenarios))
 

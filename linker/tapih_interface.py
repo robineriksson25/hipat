@@ -9,7 +9,6 @@ from os import path as op, mkdir
 import json
 import logging
 from shutil import rmtree
-from threading import Event
 
 _logger = logging.getLogger(__name__)
 
@@ -68,7 +67,22 @@ class TapihInterface:
         )
         log_fh.close()
         return proc
-    
+
+    def run_interactive(self) -> subprocess.Popen:
+        """Launch tapih with stdout/stderr going to the terminal (for CLI use)."""
+        results_dir = op.join(self.proj_path, 'results')
+        data_dir = self.tapih_path
+        env = os.environ.copy()
+        env["PYTHONPATH"] = self.controller.hipat_home
+
+        proc = subprocess.Popen(
+            ['tapih', 'run', results_dir, data_dir],
+            stdout=None,
+            stderr=None,
+            env=env,
+        )
+        return proc
+
     def gen_params_xml(self, skips):
         """Update params.xml with current batch scenarios and skip settings."""
         tree = params.load_config(self.params_xml)
@@ -141,10 +155,29 @@ class TapihInterface:
                 kw = json.load(f)
 
             tc_type = kw.get("type", "standard")
-
+            special = (test_case == "compare_hz")
             with open(op.join(self.batch_path, 'TestCases', f'TC_{test_case}.py'), 'w', encoding='utf-8') as f:
                 if tc_type == "mc_chi2":
                     f.write(TC_MC_CHI2(test_case, kw))
+                elif tc_type == "compare":
+                    compare_tcs = kw["compare_tcs"]
+                    shared_kw = {k: v for k, v in kw.items() if k not in ("type", "compare_tcs")}
+                    f.write(TC_BEGIN(test_case))
+                    all_var_names = []
+                    for ref_tc_name in compare_tcs:
+                        with open(op.join(self.proj_path, 'testcases', ref_tc_name + '.tc.json'), encoding='utf-8') as ref_f:
+                            ref_kw = json.load(ref_f)
+                        ref_scens = ref_kw.get('listInputScen', [])
+                        merged = {**ref_kw, **shared_kw}
+                        merged.pop('type', None)
+                        for scen_name in ref_scens:
+                            gen_kw = dict(merged)
+                            gen_kw['listInputScen'] = [scen_name]
+                            var_name = f"{ref_tc_name}_{scen_name}"
+                            label = f"{ref_tc_name} {scen_name}" if len(ref_scens) > 1 else ref_tc_name
+                            all_var_names.append(var_name)
+                            f.write(TC_COMPARE_INSTANCE(var_name, label, gen_kw))
+                    f.write(TC_COMPARE(all_var_names))
                 else:
                     scen_names = kw['listInputScen']
                     f.write(TC_BEGIN(test_case))
@@ -152,7 +185,8 @@ class TapihInterface:
                         scen_kw = kw
                         scen_kw['listInputScen'] = [scen_name]
                         f.write(TC_SCEN_INSTANCE(scen_name, scen_kw))
-                    f.write(TC_COMPARE(scen_names))
+                    body = TC_SPECIAL if special else TC_COMPARE
+                    f.write(body(scen_names))
 
 
 
@@ -187,6 +221,13 @@ TC_SCEN_INSTANCE = lambda scen_name, kw: f"""\
                         )
 """
 
+TC_COMPARE_INSTANCE = lambda var_name, label, kw: f"""\
+        {var_name} = TestCaseGenerator(self, 
+                        label = {label!r},
+                        **{kw}
+                        )
+"""
+
 TC_COMPARE = lambda scen_names: f"""\
         {scen_names[-1]}.gen_testCase(others = [{', '.join(scen_names[:-1])}])
 """
@@ -201,4 +242,8 @@ class TC_{tc_name}(TMPLT_TC_MC_CHI2):
     END_TIME = {kw.get('end_time', None)!r}
     NB_TIRAGES_OPTI = {kw.get('nb_tirages_opti', 500)!r}
     NB_TIRAGES_MIN = {kw.get('nb_tirages_min', 50)!r}
+"""
+
+TC_SPECIAL = lambda scen_names: f"""\
+        {scen_names[-1]}.gen_testCase(others = [{', '.join(scen_names[:-1])}], special = True)
 """

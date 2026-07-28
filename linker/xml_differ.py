@@ -59,38 +59,50 @@ def get_text_change(left, right):
         return r_text
     return None
 
-def tree_diff(left, right, indent = 0):
-    """Recursively generate human-readable diff instructions between two XML elements."""
-    out = lambda string: indent * '\t' + string
-    yield out(f'in {left.tag}:')
-    indent += 1
+def child_segment(parent, child):
+    """Return the path segment for child, adding a [i] index only when the tag is not unique."""
+    same_tag = [c for c in parent if c.tag == child.tag]
+    if len(same_tag) <= 1:
+        return child.tag
+    return f'{child.tag}[{same_tag.index(child)}]'
+
+def tree_diff(left, right, path = None):
+    """Recursively generate diff instructions, emitting a line only for actual changes.
+
+    Each instruction references the element by its full slash-delimited path.
+    """
+    if path is None:
+        path = left.tag
+
     l_attr, r_attr = left.attrib, right.attrib
 
     for name, value in get_attr_add(l_attr, r_attr).items():
-        yield out(f'add attr {name!r} to {left.tag} with value {value!r}')
+        yield f'add attr {name!r} to {path} with value {value!r}'
 
     for name in get_attr_remove(l_attr, r_attr):
-        yield out(f'remove attr {name!r} of {left.tag}')
+        yield f'remove attr {name!r} of {path}'
 
     for name, value in get_attr_change(l_attr, r_attr).items():
-        yield out(f'change attr {name!r} of {left.tag} to {value!r}')
+        yield f'change attr {name!r} of {path} to {value!r}'
 
     if (new_text := get_text_change(left, right)) is not None:
-        yield out(f'change text of {left.tag} to {new_text!r}')
-    
+        yield f'change text of {path} to {new_text!r}'
+
     child_add = bin_diff(left, right)
     child_remove = bin_diff(left, right, invert=True)
-     
+
     for child in child_remove:
-        yield out(f'remove child {child.tag} at {left.tag}')
+        yield f'remove child {child.tag} at {path}'
 
     for child in child_add:
-        yield out(f'add child {child.tag} at {left.tag}')
-        for change in tree_diff(ET.Element(child.tag), child, indent):
+        yield f'add child {child.tag} at {path}'
+        child_path = f'{path}/{child_segment(right, child)}'
+        for change in tree_diff(ET.Element(child.tag), child, child_path):
             yield change
 
     for left_child, right_child in pair_common(left, right):
-        for change in tree_diff(left_child, right_child, indent):
+        child_path = f'{path}/{child_segment(left, left_child)}'
+        for change in tree_diff(left_child, right_child, child_path):
             yield change
 
 def xml_diff(bytes_left, bytes_right):
@@ -98,4 +110,4 @@ def xml_diff(bytes_left, bytes_right):
     left = ET.fromstring(bytes_left.decode('utf-8'))
     right = ET.fromstring(bytes_right.decode('utf-8'))
 
-    return '\n'.join(change for change in tree_diff(left, right))
+    return ', '.join(change for change in tree_diff(left, right))

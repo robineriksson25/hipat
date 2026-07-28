@@ -18,14 +18,14 @@ _ANSI_COLORS = {
     35: QColor(188, 63, 188),   # magenta
     36: QColor(17, 168, 205),   # cyan
     37: QColor(204, 204, 204),  # white
-    90: QColor(118, 118, 118),  # bright black
-    91: QColor(241, 76, 76),    # bright red
-    92: QColor(35, 209, 139),   # bright green
-    93: QColor(245, 245, 67),   # bright yellow
-    94: QColor(59, 142, 234),   # bright blue
-    95: QColor(214, 112, 214),  # bright magenta
-    96: QColor(41, 184, 219),   # bright cyan
-    97: QColor(229, 229, 229),  # bright white
+    90: QColor(118, 118, 118),  # alt black
+    91: QColor(241, 76, 76),    # alt red
+    92: QColor(35, 209, 139),   # alt green
+    93: QColor(245, 245, 67),   # alt yellow
+    94: QColor(59, 142, 234),   # alt blue
+    95: QColor(214, 112, 214),  # alt magenta
+    96: QColor(41, 184, 219),   # alt cyan
+    97: QColor(229, 229, 229),  # alt white
 }
 
 _ANSI_RE = re.compile(r'\x1b\[([0-9;]*)m')

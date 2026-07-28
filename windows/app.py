@@ -17,7 +17,6 @@ from gui.editors.analysis_editor import AnalysisEditor
 from gui.execution_tab import ExecutionTab, PDF_SUPPORTED
 from gui.log_viewer import LogViewer
 from gui.tfig_viewer import TFigViewer
-from pathlib import Path
 
 class HiPATStudio(QMainWindow):
     """Main application window with tabbed interface for all HiPAT workflows."""
@@ -140,6 +139,9 @@ class HiPATStudio(QMainWindow):
         act_save_as = menu.addAction("Save As...")
         act_save_as.triggered.connect(self.handle_save_project_as)
 
+        act_duplicate = menu.addAction("Duplicate Project...")
+        act_duplicate.triggered.connect(self.handle_duplicate_project)
+
         menu.addSeparator()
 
         act_delete = menu.addAction("Delete")
@@ -170,6 +172,22 @@ class HiPATStudio(QMainWindow):
             self.controller.current_project_path = path
             self.update_window_title()
             self.controller.save_project_payload()
+
+    def handle_duplicate_project(self):
+        if not self.controller.has_project:
+            return
+        path = QFileDialog.getExistingDirectory(self, "Select or Create an Empty Folder for the Duplicated Project")
+        if not path:
+            return
+        if os.path.exists(os.path.join(path, "project.json")):
+            QMessageBox.warning(self, "Invalid Directory", "The selected folder already contains a HiPAT project.")
+            return
+        try:
+            self.controller.duplicate_project(path)
+        except ValueError as e:
+            QMessageBox.warning(self, "Cannot Duplicate Project", str(e))
+        except Exception as e:
+            QMessageBox.critical(self, "Error Duplicating Project", f"Could not duplicate the project:\n\n{e}")
 
     def handle_delete_project(self):
         if not self.controller.has_project:
@@ -376,7 +394,6 @@ class HiPATStudio(QMainWindow):
         self.txt_traj_xpf.setText(self.controller.file_paths.get("trajectory_xpf") or "")
         self.txt_gendi_p.setText(self.controller.file_paths.get("gendi_params") or "")
         self.txt_postpro_p.setText(self.controller.file_paths.get("postpro_params") or "")
-        self.txt_cloning_t.setText(self.controller.file_paths.get("cloning_template") or "")
         self.txt_cloning_t.setText(self.controller.file_paths.get("cloning_template") or "")
             
         if self.controller.active_input_stream == "gendi_command": self.rad_gendi.setChecked(True)

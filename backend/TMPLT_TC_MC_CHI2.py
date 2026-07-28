@@ -662,6 +662,3 @@ class TMPLT_TC_MC_CHI2(tc.TcConfig):
 
     def plot(self, **kwargs):
        return MCChi2Plotter.plot(**kwargs)
-
-
-

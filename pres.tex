@@ -1,0 +1,17 @@
+\documentclass{article}
+\usepackage{graphicx} % Required for inserting images
+
+\title{pres}
+\author{Robin Eriksson}
+\date{July 2026}
+
+\begin{document}
+
+\maketitle
+
+\[\alpha = 1 - 0.99994 = 0.00006\]
+\[\overline{\epsilon}(k) = \frac{1}{N} \sum_{i = 1}^N \epsilon_i(k) 
+= \frac{1}{N} \sum_{i = 1}^N \tilde{\mathbf{x}}(k|k)^T\mathbf{P}(k|k)^{-1}\tilde{\mathbf{x}}(k|k)
+ = \frac{1}{N} \sum_{i = 1}^Ne_k^2\cdot (\sigma_k^2)^{-1} 
+= \frac{1}{N} \sum_{i = 1}^N\left(\frac{e_k}{\sigma_k}\right)^2 = RMS\] 
+\end{document}

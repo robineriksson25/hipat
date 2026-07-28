@@ -67,7 +67,7 @@ class AnalysisEditor(QWidget):
         # Test Case Type selector
         type_layout = QFormLayout()
         self.combo_tc_type = QComboBox()
-        self.combo_tc_type.addItems(["standard", "mc_chi2"])
+        self.combo_tc_type.addItems(["standard", "mc_chi2", "compare"])
         self.combo_tc_type.currentIndexChanged.connect(self._on_type_changed)
         type_layout.addRow("Test Case Type:", self.combo_tc_type)
         form_container.addLayout(type_layout)
@@ -78,7 +78,7 @@ class AnalysisEditor(QWidget):
         standard_layout.setContentsMargins(0, 0, 0, 0)
 
         # Structural variables
-        struct_layout = QFormLayout()
+        self.struct_layout = struct_layout = QFormLayout()
         self.combo_direction = QComboBox()
         self.combo_direction.addItems(["merge", "forward", "backward"])
         self.combo_direction.currentIndexChanged.connect(self.auto_commit_current_form)
@@ -117,7 +117,7 @@ class AnalysisEditor(QWidget):
         var_layout = QVBoxLayout(var_group)
         self.list_vars = QListWidget()
         self.list_vars.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
-        for var_item in VAR_DEFS_PVA.keys():
+        for var_item in VAR_DEFS.keys():
             self.list_vars.addItem(var_item)
         self.list_vars.itemSelectionChanged.connect(self.auto_commit_current_form)
         var_layout.addWidget(self.list_vars)
@@ -189,11 +189,12 @@ class AnalysisEditor(QWidget):
         self.mc_widget.setVisible(False)
         
         # Linked Input Scenario assignment framework 
-        scen_link_group = QGroupBox("Linked Input Scenarios Assignment")
+        self.scen_link_group = scen_link_group = QGroupBox("Linked Input Scenarios Assignment")
         scen_link_layout = QHBoxLayout(scen_link_group)
         
         avail_layout = QVBoxLayout()
-        avail_layout.addWidget(QLabel("Available Workspace Scenarios:"))
+        self.lbl_available = QLabel("Available Workspace Scenarios:")
+        avail_layout.addWidget(self.lbl_available)
         self.import_list_widget = QListWidget()
         self.import_list_widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         avail_layout.addWidget(self.import_list_widget)
@@ -204,7 +205,8 @@ class AnalysisEditor(QWidget):
         scen_link_layout.addLayout(avail_layout)
         
         used_layout = QVBoxLayout()
-        used_layout.addWidget(QLabel("Input Scenarios Used by Test:"))
+        self.lbl_used = QLabel("Input Scenarios Used by Test:")
+        used_layout.addWidget(self.lbl_used)
         self.active_scenarios_list = QListWidget()
         self.active_scenarios_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         used_layout.addWidget(self.active_scenarios_list)
@@ -283,6 +285,19 @@ class AnalysisEditor(QWidget):
         
         selected_vars = [item.text() for item in self.list_vars.selectedItems()]
         selected_plots = [item.text() for item in self.list_plots.selectedItems()]
+
+        if tc_type == "compare":
+            return {
+                "type": "compare",
+                "compare_tcs": selected_scenarios,
+                "n_sigma": self.spin_n_sigma.value(),
+                "resync": self.chk_resync.isChecked(),
+                "smoothing": self.spin_smoothing.value(),
+                "timeSlice": self.txt_time_slice.text().strip(),
+                "vars": selected_vars,
+                "plots": selected_plots,
+            }
+
         return {
             "type": "standard",
             "direction": self.combo_direction.currentText(),
@@ -365,7 +380,10 @@ class AnalysisEditor(QWidget):
             self.list_plots.blockSignals(False)
 
         self.active_scenarios_list.clear()
-        self.active_scenarios_list.addItems(state.get("listInputScen", []))
+        if tc_type == "compare":
+            self.active_scenarios_list.addItems(state.get("compare_tcs", []))
+        else:
+            self.active_scenarios_list.addItems(state.get("listInputScen", []))
 
     def auto_commit_current_form(self):
         current_item = self.tc_list_widget.currentItem()
@@ -379,12 +397,32 @@ class AnalysisEditor(QWidget):
         self.auto_commit_current_form()
 
     def _update_type_visibility(self, tc_type: str):
-        self.standard_widget.setVisible(tc_type == "standard")
+        self.standard_widget.setVisible(tc_type in ("standard", "compare"))
         self.mc_widget.setVisible(tc_type == "mc_chi2")
+        self.struct_layout.setRowVisible(self.combo_direction, tc_type == "standard")
+        if tc_type == "compare":
+            self.scen_link_group.setTitle("Linked Test Cases for Comparison")
+            self.lbl_available.setText("Available Test Cases:")
+            self.lbl_used.setText("Test Cases to Compare:")
+            self._refresh_available_for_compare()
+        else:
+            self.scen_link_group.setTitle("Linked Input Scenarios Assignment")
+            self.lbl_available.setText("Available Workspace Scenarios:")
+            self.lbl_used.setText("Input Scenarios Used by Test:")
+            self.refresh_available_scenarios()
 
     def refresh_available_scenarios(self):
         self.import_list_widget.clear()
         self.import_list_widget.addItems(self.get_scenarios_callback())
+
+    def _refresh_available_for_compare(self):
+        current_item = self.tc_list_widget.currentItem()
+        current_name = current_item.text() if current_item else None
+        self.import_list_widget.clear()
+        for name in self.controller.test_case_states:
+            state = self.controller.test_case_states[name]
+            if name != current_name and state.get("type", "standard") != "compare":
+                self.import_list_widget.addItem(name)
 
     def handle_import(self):
         for item in self.import_list_widget.selectedItems():

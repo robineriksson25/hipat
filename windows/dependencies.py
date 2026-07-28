@@ -68,7 +68,7 @@ class DependencyConfigDialog(QDialog):
         self.txt_udt = QLineEdit()
         btn_udt = QPushButton("Browse...")
         btn_udt.clicked.connect(lambda: self.pick_path("UdtExporterExe", self.txt_udt))
-        form.addRow("UDT Exporter (optional):", self.create_file_row(self.txt_udt, btn_udt))
+        form.addRow("UDT Exporter (for xpf input):", self.create_file_row(self.txt_udt, btn_udt))
         
         layout.addLayout(form)
         layout.addSpacing(10)

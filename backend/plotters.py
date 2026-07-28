@@ -10,7 +10,7 @@ from backend.variables import VAR_DEFS
 
 class PlotType(Enum):
     """Enumeration of available plot types for test case visualization."""
-    NEES = "NEES"
+    Chi2 = "Chi2"
     Error = "Error"
     NormError = "NormError"
     Sigma = "Sigma"
@@ -62,13 +62,32 @@ def compare(ax, plotter, gens, var, **kw):
     for gen in gens:
         plotter(ax, gen.data, var, gen.label, **kw)
 
+def compare_special(axes, gens, var, **kw):
+    axes[0].set_title("Forward")
+    axes[1].set_title("Merge")
+
+    for gen in gens:
+        label = gen.label
+        gen.direction = 'insFw'
+        fwd_data = gen.get_data()
+        gen.direction = 'default'
+        merge_data = gen.get_data()
+        linestyle = '--' if "100hz" in label else '-'
+        for quantity in "sigmas", "errs", "norm_errs":
+            lbl = f"{label} {quantity}"
+            line_fwd, = axes[0].plot(fwd_data["time"], fwd_data[var.estim][quantity][-1], linestyle, label=lbl, gid=lbl)
+            axes[1].plot(merge_data["time"], merge_data[var.estim][quantity][-1], linestyle, label=lbl, gid=lbl, color = line_fwd.get_color())
+
+    for ax in axes:
+        ax.legend(fontsize = "x-small", loc = "upper left")
+
 def plot_members(ax, x, ys, label, **kw):
     """Plot individual Monte-Carlo member traces with low opacity."""
     for i, y in enumerate(ys):
         ax.plot(x, y, alpha = kw.get("alpha", 0.2), linewidth = kw.get("linewidth", 1), gid=f"{label}_V_{i + 1}", picker = 5)
 
-def plot_nees(ax, data, var, label, **kw):
-    """Plot NEES (chi-squared consistency) with confidence bounds."""
+def plot_chi2(ax, data, var, label, **kw):
+    """Plot Chi2 (chi-squared consistency) with confidence bounds."""
     confidence = erf(kw["n_sigma"] / sqrt(2))
     alpha = 1 - confidence
     N = data["N"]
@@ -103,22 +122,26 @@ def plot_sigmas(ax, data, var, label, **kw):
     ax.set_title("Estimated Standard Deviations")
     ax.legend(fontsize = "x-small", loc = "upper left")
 
-def _plot_psigma(ax, time, norm_errs, label, n, err_sigma = 2):
-    pz = erf(n / sqrt(2))
-    ax.plot(time, np.mean(np.abs(norm_errs) < n, axis=0), label=f"{label} Within {n}σ", gid=f"{label}_Within_{n}σ", picker=5)
-    ax.axhline(pz, color="tab:red", ls="--", alpha=0.8)
-    sd = sqrt((1/ len(norm_errs)) * pz * (1 - pz))
-    ax.fill_between(time, pz - err_sigma * sd, pz + err_sigma * sd, alpha = 0.3)
-
 def plot_psigmas(ax, data, var, label, **kw):
-    """Plot proportion of members within 1σ and 2σ over time."""
     time = data["time"]
     norm_errs = data[var.estim]["norm_errs"]
-    for n in (1, 2):
-        _plot_psigma(ax, time, norm_errs, label, n)
+
+    p1 = erf(1 / sqrt(2))
+    ax.axhline(p1, color="tab:red", ls="--")
+    sd1 = sqrt((1/ len(norm_errs)) * p1 * (1 - p1))
+    ax.fill_between(time, p1 - 2 * sd1, p1 + 2 * sd1, alpha = 0.3)
+    line1, = ax.plot(time, np.mean(np.abs(norm_errs) < 1, axis=0))
+
+    p2 = erf(2 / sqrt(2))
+    ax.axhline(p2, color="tab:red", ls="--")
+    sd2 = sqrt((1/ len(norm_errs)) * p2 * (1 - p2))
+    ax.fill_between(time, p2 - 2 * sd2, p2 + 2 * sd2, alpha = 0.3)
+    ax.plot(time, np.mean(np.abs(norm_errs) < 2, axis=0), color = line1.get_color(), label=label)
+
     ax.set_ylim(0.5, 1.05)
     ax.set_title("Sigma Cover")
     ax.legend(fontsize = "x-small", loc = "upper left")
+
 
 def plot_rmssigmas(ax, data, var, label, **kw):
     """Plot RMS error vs. mean standard deviation."""
@@ -165,7 +188,6 @@ def plot_comphz(ax, data, var, label, stack={}, **kw):
     #     ax2 = stack.get(f"ax2-{var.estim}")
     # else:
     #     ax2 = stack.setdefault(f"ax2-{var.estim}", ax.twinx())
-
     ax.plot(data["time"], data[var.estim]["norm_errs"][-1], style, label=f"{label} norm. error", gid = f"{label} norm. error", picker = 5)
     ax.set_title("Comparaison 1hz vs 100hz")
     ax.legend(loc = "upper left")
@@ -178,7 +200,7 @@ def plot_comphz(ax, data, var, label, stack={}, **kw):
     # loc="upper left"
     # )
 
-PLOTTERS = {PlotType.NEES: plot_nees, PlotType.Error: plot_errors, PlotType.NormError: plot_norm_errs, PlotType.Sigma: plot_sigmas,
+PLOTTERS = {PlotType.Chi2: plot_chi2, PlotType.Error: plot_errors, PlotType.NormError: plot_norm_errs, PlotType.Sigma: plot_sigmas,
             PlotType.PSigma: plot_psigmas, PlotType.RMSSigma: plot_rmssigmas, PlotType.ErrorCDF: plot_error_cdf, 
             PlotType.NormErrorCDF: plot_norm_error_cdf, PlotType.Value : plot_values, PlotType.CompareHz: plot_comphz}
 

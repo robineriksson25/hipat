@@ -4,7 +4,6 @@ import json
 import ctypes
 import ctypes.wintypes
 import logging
-import subprocess
 from datetime import datetime
 from typing import TYPE_CHECKING
 from PySide6.QtWidgets import QMessageBox
@@ -12,7 +11,7 @@ from PySide6.QtCore import QTimer
 from controllers.tab_controllers import ScenarioController, AnalysisController, OptionController, OptionHandler, ScenarioTreeController
 from gui.editors.xml_editor import InlineXMLEditor
 import linker.tapih_interface as tp
-from shutil import rmtree
+from shutil import rmtree, copytree, ignore_patterns
 
 _logger = logging.getLogger(__name__)
 
@@ -85,6 +84,34 @@ class Controller:
         self.current_project_path = path
         self.tapih = tp.TapihInterface(self)
         self.load_project_payload(path)
+        self.save_preferences()
+        self.app.on_project_loaded()
+
+    def duplicate_project(self, dest_path: str):
+        """Copy the current project into dest_path, register a new tapih batch, and switch to the copy."""
+        if not self.has_project:
+            return
+
+        # Persist the latest in-memory state so the copy is up to date.
+        self.save_project_payload()
+
+        src_path = self.current_project_path
+        if os.path.normcase(os.path.abspath(dest_path)) == os.path.normcase(os.path.abspath(src_path)):
+            raise ValueError("The destination folder is the same as the current project.")
+
+        # Copy the project tree, skipping the transient results directory.
+        copytree(src_path, dest_path, dirs_exist_ok=True, ignore=ignore_patterns("results"))
+
+        if self.test_running:
+            self.kill_running_process()
+        self.test_running = False
+
+        # Switch to the duplicated project and register a fresh tapih batch for it.
+        self.current_project_path = dest_path
+        self.tapih = tp.TapihInterface(self)
+        self.tapih.new_project()
+        self.load_project_payload(dest_path)
+        self.save_project_payload()
         self.save_preferences()
         self.app.on_project_loaded()
 
@@ -342,6 +369,58 @@ class Controller:
             self.app.statusBar().showMessage(f"Project loaded successfully.", 3000)
         except Exception as e:
             QMessageBox.critical(self.app, "Read Error", f"Could not map target project contents:\n{str(e)}")
+
+    def load_project_payload_headless(self, source_dir: str):
+        """Deserialize project state from disk without any GUI interaction (for CLI use)."""
+        main_json_path = os.path.join(source_dir, "project.json")
+        if not os.path.exists(main_json_path):
+            raise FileNotFoundError(f"Core project.json missing: {main_json_path}")
+
+        with open(main_json_path, 'r') as f:
+            self.data = json.load(f)
+
+        self.file_paths = self.data.get("file_paths", {})
+        self.active_input_stream = self.data.get("active_input_stream", "log_txt")
+        self.workspace_scenarios = self.data.get("workspace_scenarios", [])
+
+        # Deserialize Scenario Configurations
+        suite_data = self.data.get("suite_config", {})
+        scenario_paths = suite_data.get("scenario_paths", {})
+        loaded_scenario_states = {}
+        for name, rel_path in scenario_paths.items():
+            abs_path = os.path.normpath(os.path.join(source_dir, rel_path))
+            if os.path.exists(abs_path):
+                with open(abs_path, 'r') as sf:
+                    scen_payload = json.load(sf)
+                loaded_scenario_states[name] = {
+                    "common_options": scen_payload.get("common_options", {"n": 1}),
+                    "custom_options": scen_payload.get("custom_options", {}),
+                    "frozen": scen_payload.get("frozen", False),
+                }
+        self.scenarioController.set_state(loaded_scenario_states)
+
+        # Deserialize Test Case Configurations
+        analysis_data = self.data.get("analysis_config", {})
+        test_case_paths = analysis_data.get("test_case_paths", {})
+        loaded_tc_states = {}
+        for name, rel_path in test_case_paths.items():
+            tc_abs_path = os.path.normpath(os.path.join(source_dir, rel_path))
+            if os.path.exists(tc_abs_path):
+                with open(tc_abs_path, 'r') as tcf:
+                    loaded_tc_states[name] = json.load(tcf)
+        self.analysisController.set_state(loaded_tc_states)
+
+        self.project_options = set(self.data.get("options", []))
+
+        # Deserialize Option Configurations
+        opt_paths = self.data.get("option_paths", {})
+        loaded_opt_states = {}
+        for name, rel_path in opt_paths.items():
+            abs_path = os.path.normpath(os.path.join(source_dir, rel_path))
+            if os.path.exists(abs_path):
+                with open(abs_path, 'r') as of:
+                    loaded_opt_states[name] = json.load(of)
+        self.optionController.set_state(loaded_opt_states)
 
     def delete_project(self):
         """Remove the project directory and clean up tapih batch configuration."""
@@ -723,4 +802,3 @@ class Controller:
                 self.app.execution_tab.show_pdf()
         except Exception:
             pass
-

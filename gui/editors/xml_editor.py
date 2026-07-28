@@ -87,7 +87,7 @@ class InlineXMLEditor(QWidget):
 
         self.current_file_path = path
         self.editor.setReadOnly(False)
-        self.lbl_status.setText(f"<b>{self.title}:</b> Editing <code>{os.path.basename(path)}</code>")
+        self.lbl_status.setText(f"<code>{os.path.basename(path)} - {self.controller.selected_option}</code>")
 
         try:
             with open(path, 'rb') as f:

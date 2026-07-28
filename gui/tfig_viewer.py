@@ -3,10 +3,11 @@ import subprocess
 from pathlib import Path
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTreeWidget, QTreeWidgetItem,
-    QPushButton, QLabel, QMessageBox, QCheckBox, QAbstractItemView
+    QPushButton, QLabel, QMessageBox, QCheckBox, QAbstractItemView, QSplitter,
+    QScrollArea, QGridLayout
 )
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QPixmap
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -21,8 +22,17 @@ class TFigViewer(QWidget):
         self._spinner_frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
         self._loading_items: dict[int, tuple[QTreeWidgetItem, str, QTimer, int]] = {}
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
+        outer_layout = QHBoxLayout(self)
+        outer_layout.setContentsMargins(20, 20, 20, 20)
+        outer_layout.setSpacing(12)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        outer_layout.addWidget(splitter)
+
+        # Left panel: tree and controls
+        left_widget = QWidget()
+        layout = QVBoxLayout(left_widget)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
 
         self.lbl_status = QLabel("No project loaded.")
@@ -38,6 +48,7 @@ class TFigViewer(QWidget):
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tree.setStyleSheet("QTreeWidget::item { padding: 4px 0px; }")
         self.tree.itemDoubleClicked.connect(self._on_item_double_clicked)
+        self.tree.itemSelectionChanged.connect(self._on_selection_changed)
         layout.addWidget(self.tree)
 
         bottom_row = QHBoxLayout()
@@ -49,9 +60,28 @@ class TFigViewer(QWidget):
         btn_open.clicked.connect(self._open_selected)
         bottom_row.addWidget(btn_open, stretch=1)
 
+        self.chk_variable_hints = QCheckBox("Variable Hints")
+        self.chk_variable_hints.stateChanged.connect(lambda _: self.refresh())
+        bottom_row.addWidget(self.chk_variable_hints)
+
         self.chk_gid_view = QCheckBox("GID View")
         bottom_row.addWidget(self.chk_gid_view)
         layout.addLayout(bottom_row)
+
+        splitter.addWidget(left_widget)
+
+        # Right panel: image preview grid
+        self.preview_scroll = QScrollArea()
+        self.preview_scroll.setWidgetResizable(True)
+        self.preview_scroll.setStyleSheet("background-color: #f0f0f0; border: 1px solid #ccc;")
+        self.preview_container = QWidget()
+        self.preview_layout = QGridLayout(self.preview_container)
+        self.preview_layout.setContentsMargins(8, 8, 8, 8)
+        self.preview_layout.setSpacing(8)
+        self.preview_scroll.setWidget(self.preview_container)
+        splitter.addWidget(self.preview_scroll)
+
+        splitter.setStretchFactor(1, 2)
 
     def refresh(self):
         """Scan the results directory and populate the tree with .tfig files."""
@@ -81,14 +111,31 @@ class TFigViewer(QWidget):
             group_key = str(rel.parent) if str(rel.parent) != "." else ""
             groups.setdefault(group_key, []).append(f)
 
+        # Build variable hints lookup if enabled
+        var_hints: dict[str, list[str]] = {}
+        if self.chk_variable_hints.isChecked():
+            tc_states = self.controller.analysisController.test_case_states
+            for tc_name, state in tc_states.items():
+                var_hints[f"TC_{tc_name}"] = state.get("vars", [])
+
         for group_key in sorted(groups.keys()):
             files = groups[group_key]
+            # Find TC_ folder anywhere in the path parts
+            hints: list[str] = []
+            if var_hints:
+                for part in Path(group_key).parts:
+                    if part in var_hints:
+                        hints = var_hints[part]
+                        break
             if group_key:
                 parent_item = QTreeWidgetItem(self.tree, [group_key, ""])
                 parent_item.setFlags(parent_item.flags() & ~Qt.ItemFlag.ItemIsSelectable)
                 parent_item.setExpanded(True)
-                for f in files:
-                    item = QTreeWidgetItem(parent_item, [f.name])
+                for idx, f in enumerate(files):
+                    label = f.name
+                    if hints and idx < len(hints):
+                        label = f"{f.name}  --  {hints[idx]}"
+                    item = QTreeWidgetItem(parent_item, [label])
                     item.setData(0, Qt.ItemDataRole.UserRole, str(f))
             else:
                 for f in files:
@@ -100,6 +147,41 @@ class TFigViewer(QWidget):
         if not items:
             return None
         return items[0].data(0, Qt.ItemDataRole.UserRole)
+
+    def _on_selection_changed(self):
+        # Clear existing previews
+        while self.preview_layout.count():
+            item = self.preview_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        items = self.tree.selectedItems()
+        paths = [item.data(0, Qt.ItemDataRole.UserRole) for item in items if item.data(0, Qt.ItemDataRole.UserRole)]
+
+        if not paths:
+            lbl = QLabel("No preview")
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.preview_layout.addWidget(lbl, 0, 0)
+            return
+
+        cols = 2 if len(paths) > 1 else 1
+        available_width = self.preview_scroll.viewport().width() - 16  # margins
+        cell_width = (available_width - (cols - 1) * 8) // cols  # spacing
+        for idx, path in enumerate(paths):
+            png_path = Path(path).with_suffix(".png")
+            lbl = QLabel()
+            lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            if png_path.exists():
+                pixmap = QPixmap(str(png_path))
+                scaled = pixmap.scaled(
+                    cell_width, cell_width,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                lbl.setPixmap(scaled)
+            else:
+                lbl.setText(Path(path).stem + "\n(no .png)")
+            self.preview_layout.addWidget(lbl, idx // cols, idx % cols)
 
     def _on_item_double_clicked(self, item: QTreeWidgetItem, column: int):
         path = item.data(0, Qt.ItemDataRole.UserRole)
@@ -129,7 +211,10 @@ class TFigViewer(QWidget):
 
         def tick():
             frame = self._spinner_frames[frame_idx[0] % len(self._spinner_frames)]
-            item.setText(0, f"{frame}  {original_text}")
+            try:
+                item.setText(0, f"{frame}  {original_text}")
+            except RuntimeError:
+                pass
             frame_idx[0] += 1
 
         spin_timer = QTimer(self)
@@ -140,8 +225,11 @@ class TFigViewer(QWidget):
         # Stop after 3 seconds
         def stop():
             spin_timer.stop()
-            item.setText(0, original_text)
-            item.setForeground(0, QColor())  # reset to default
+            try:
+                item.setText(0, original_text)
+                item.setForeground(0, QColor())  # reset to default
+            except RuntimeError:
+                pass
             self._loading_items.pop(item_id, None)
 
         stop_timer = QTimer(self)
