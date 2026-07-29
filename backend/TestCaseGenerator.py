@@ -88,7 +88,6 @@ class TestCaseGenerator:
             data[var.estim] = {"values": values, "errs": errs, "sigmas": sigmas, "norm_errs": norm_errs, 
                          "mean_value": mean_value, "mean_err": mean_err, "mean_sigma": mean_sigma,
                          "rms": rms, "epsilon": epsilon}
-            print(f"scenario {self.label} has avg. {var.estim} = {np.mean(epsilon)}")
         return data
 
     def gen_testCase(self, others:list[TestCaseGenerator] = []) -> None:
