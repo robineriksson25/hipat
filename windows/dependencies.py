@@ -5,7 +5,8 @@ import os
 import xml.etree.ElementTree as ET
 from gui import theme
 
-CONFIG_FILE = os.path.join("tapih", "config.xml")
+_HIPAT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CONFIG_FILE = os.path.join(_HIPAT_ROOT, "tapih", "config.xml")
 
 def check_dependencies() -> bool:
     """Return True if config.xml contains valid paths for all required executables."""

@@ -1,4 +1,3 @@
-import logging
 from numpy.random import default_rng
 from tapih import scen
 import re
