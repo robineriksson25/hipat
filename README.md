@@ -1,20 +1,115 @@
-In one sentence: IHM to run monte carlo analysis on xpf files
-The idea is to take a base trajectory (either as xpf, log or command file) and systematically modify it, 
-then we can test PostProIns/ALIX on a large sample size of modified trajectories.
-The basic test pipeline is to use GenDI to modify a trajectory and then use PostProINS on the modified trajectory. Then we can use navdiff to compare the postpro output to the gendi output, then we can generate stats like rms, then make plots, etc..
-# Features
-## Options
-GenDI and PostProINS rely on xml parameter files: with hipat we can dynamically modify these files and create options. i.e. enable accelerometer bias, add a gnss cut, add time correlated noise on the gnss, turn on OptimWithAllKalmanStates on the merge, etc., and we can add more than one of these modifications at a time and toggle them individually.
-## Scenarios
-GenDI can create a modified trajectory. Example: change the constant error on the bias of the accelerometer. So a scenario is a set of enabled options, and a number of variants. so I can enable my gnss cut and time correlated noise, and run 100 variants where the params will be slightly differnet. part of the options is parsing normal distributions: i can set something like `<constantError = "N(0,0.02)"/>` which is parsed, and if say we are running 100 variants, will each time have a different value corresponding to a normal disribution with mean 0 and sd 0.02. \
-Of course we can define multiple scenarios with different options enabled.  
-## Test Cases
-After the scenarios have been generated and run through postproins, they are analyzed according to *test cases*: here you can choose parameters like which plots to draw, on which variable, whether to look at the forward or the merge, at how many sigma do we define our bounds etc. Then in the plots it will superimpose all the scenarios that belong to a given test case so that you can see the difference.
-## Execution
-here you can select which test cases to execute, then when you hit run it will combined generate the scenarios that those test cases require and run the test case, and give you your report pdf. there are progress bars to see estimated execution time, the process runs asynchronously so you can close the gui and open it again without interrupting tests. you can see the log file if you want 
-### Remote Execution (WIP)
-Not finished with development, allows you to execute tests on a remote ssh server because they can easily take multiple hours/days
-## Plot View
-To see details of figures, you can select any figure that is a part of the pdf (and other test cases you have generated before) and open them in interactive view; gid view lets you see which scenario you are clicking on if, say ,you are plotting 100 scenarios on the same plot.
-## Projects
-information like scenarios, test cases, options are stored in a project folder that can live anywhere on your computer, you can open a project, create new, save, save as, and send to other people who also have the software and it should display correctly. however everyone has to configure paths to postproins etc. for their own computer, this is handled on first launch of the app
+# HiPAT
+
+**An IHM to run Monte Carlo analysis on XPF trajectory files.**
+
+HiPAT is a wrapper for `tapih` that puts all of the test config into `.json` files and makes it easier to iterate paramters; there is no coding needed. It takes a base trajectory (`.xpf`, log, or GenDI command file), modifies it in multiple variants, and runs the modified trajectories through PostProINS / ALIX to do statistics on the results.
+
+The workflow of tapih is
+1. Use **GenDI** to modify a trajectory.
+2. Run **PostProINS** on the modified trajectory.
+3. Use **XpfNavDiff** to compare the PostProINS output against the GenDI output.
+4. Generate statistics (RMS, etc.) and plots.
+
+---
+
+## Installation
+
+Requires **Python 3.10+**.
+
+```powershell
+git clone <repo-url>
+cd HiPAT
+pip install -e .
+```
+
+This installs dependencies and registers two commands:
+
+| Command     | Description                          |
+| ----------- | ------------------------------------ |
+| `hipat-gui` | Launches the IHM.  |
+| `hipat`     | CLI Usage      |
+
+On first launch, HiPAT asks you to configure the paths to PostProINS, etc., for your machine.
+
+---
+
+## Concepts
+
+### Options
+
+GenDI and PostProINS rely on XML parameter files. HiPAT can dynamically modify these files and expose the changes as **options**, ex: enable accelerometer bias, add a GNSS cut, add time-correlated noise on the GNSS, turn on `OptimWithAllKalmanStates` on the merge. Multiple options can be combined and toggled individually.
+
+### Scenarios
+
+A **scenario** is a set of enabled options plus a number of variants.
+
+GenDI produces a modified trajectory (for example, changing the constant error on the accelerometer bias). Because option values support normal-distribution parsing, you can write something like:
+
+```xml
+<constantError = "N(0,0.02)"/>
+```
+
+When running multiple variants this expression is sampled each time from the normal distribution (mean `0`, standard deviation `0.02`), so every variant gets a different value. You can define multiple scenarios, each with different options enabled.
+
+### Test Cases
+
+Once scenarios have been generated and run through PostProINS, they are analyzed according to **test cases**. A test case defines analysis parameters such as:
+
+- which plots to draw,
+- on which variable,
+- whether to look at the forward or the merge,
+- how many sigma define the bounds.
+
+In the resulting plots, all scenarios belonging to a test case are superimposed so differences are easy to compare.
+
+### Execution
+
+Select which test cases to run and hit **Run**. HiPAT generates the scenarios those test cases require, executes them, and produces a report PDF.
+
+- Progress bars show estimated execution time.
+- The process runs **asynchronously** so you can close the GUI and reopen it later without interrupting a running test.
+- The log file is available for inspection at any time.
+
+#### Remote Execution (WIP)
+
+Allows tests to be executed on a remote SSH server. I don't know if it works currently.
+
+### Plot View
+
+Any figure that is part of a report PDF (including test cases generated previously) can be opened in interactive view. **GID view** lets you see which scenario you are clicking on, useful if many scenarios are plotted on the same axes.
+
+### Projects
+
+Scenarios, test cases, and options are stored in a **project folder** anywhere on your computer. You can open, create, save, and *Save As* projects, and share them with other people who have the app installed.
+Each user configures the paths to PostProINS and the other external tools for their own machine (handled on first launch).
+
+---
+
+## CLI Usage
+
+The `hipat` command runs a project's pipeline without the GUI:
+
+```powershell
+hipat <project> [config] [options]
+```
+
+**Arguments**
+
+| Argument    | Description                                                                                  |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| `project`   | Path to the HiPAT project directory (containing `project.json`).                             |
+| `config`    | Optional path to `config.xml` (tapih tool configuration). Optional if one already exists in the tapih directory. |
+
+**Options**
+
+| Option              | Description                                                                                                   |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `-t`, `--testcases` | Test case names to run (default: all test cases in the project).                                             |
+| `-s`, `--skip`      | Pipeline steps to skip: `PPinsRun`, `XpfNavDiffRun`, `GenDiRun`, `Xpf2pyRun`, `ParamGen`, `UdtExporterRun`.  |
+| `-v`, `--verbose`   | Enable verbose/debug logging.                                                                                |
+
+**Example**
+
+```powershell
+hipat ./my_project ./config.xml --testcases TC_forward TC_merge --skip GenDiRun ParamGen
+```
