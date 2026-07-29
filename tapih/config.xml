@@ -4,11 +4,11 @@
         <nbThread intValue="12" />
     </processingData>
     <paths>
-        <versionToTest name="ppIns" value="C:\Users\robin.eriksson\Documents\Logiciels\PostProIns-1.68.0.1" />
+        <versionToTest name="ppIns" value="" />
         <dependencies>
-            <dependency name="XpfNavDiff" value="C:\Users\robin.eriksson\Documents\Logiciels\Delph INS" />
-            <dependency name="GenDI" value="C:\Users\robin.eriksson\Documents\Logiciels\GenDI_3_5_3\GenDI" />
-            <dependency name="UdtExporterExe" value="C:\Users\robin.eriksson\Documents\Logiciels\Delph INS\UdtExporter.exe" />
+            <dependency name="XpfNavDiff" value="" />
+            <dependency name="GenDI" value=""/>
+            <dependency name="UdtExporterExe" value="" />
         </dependencies>
     </paths>
     <configLog>
