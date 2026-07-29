@@ -4,7 +4,6 @@ from math import erf, sqrt
 from scipy.stats import chi2, norm
 import re
 import pickle
-# from qrunch import xq
 from matplotlib.figure import Figure
 from backend.variables import VAR_DEFS
 
@@ -61,25 +60,6 @@ def compare(ax, plotter, gens, var, **kw):
     """Overlay the same plot type from multiple generators on one axis."""
     for gen in gens:
         plotter(ax, gen.data, var, gen.label, **kw)
-
-def compare_special(axes, gens, var, **kw):
-    axes[0].set_title("Forward")
-    axes[1].set_title("Merge")
-
-    for gen in gens:
-        label = gen.label
-        gen.direction = 'insFw'
-        fwd_data = gen.get_data()
-        gen.direction = 'default'
-        merge_data = gen.get_data()
-        linestyle = '--' if "100hz" in label else '-'
-        for quantity in "sigmas", "errs", "norm_errs":
-            lbl = f"{label} {quantity}"
-            line_fwd, = axes[0].plot(fwd_data["time"], fwd_data[var.estim][quantity][-1], linestyle, label=lbl, gid=lbl)
-            axes[1].plot(merge_data["time"], merge_data[var.estim][quantity][-1], linestyle, label=lbl, gid=lbl, color = line_fwd.get_color())
-
-    for ax in axes:
-        ax.legend(fontsize = "x-small", loc = "upper left")
 
 def plot_members(ax, x, ys, label, **kw):
     """Plot individual Monte-Carlo member traces with low opacity."""

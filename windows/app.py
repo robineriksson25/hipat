@@ -3,7 +3,7 @@ import json
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
     QTabWidget, QLabel, QPushButton, QGroupBox, QFileDialog, QRadioButton,
-    QButtonGroup, QLineEdit, QMessageBox, QTextBrowser, QListWidget, QAbstractItemView, QCheckBox,
+    QButtonGroup, QLineEdit, QMessageBox
 )
 from PySide6.QtCore import QTimer
 from PySide6.QtGui import QCloseEvent
@@ -13,10 +13,10 @@ if TYPE_CHECKING:
 
 from gui.editors.suite_config_editor import SuiteConfigEditor
 from gui.editors.analysis_editor import AnalysisEditor
-# from gui.editors.scenario_tree_editor import ScenarioTreeEditor
-from gui.execution_tab import ExecutionTab, PDF_SUPPORTED
+from gui.execution_tab import ExecutionTab
 from gui.log_viewer import LogViewer
 from gui.tfig_viewer import TFigViewer
+from gui import theme
 
 class HiPATStudio(QMainWindow):
     """Main application window with tabbed interface for all HiPAT workflows."""
@@ -27,8 +27,8 @@ class HiPATStudio(QMainWindow):
 
         # self.resize(1920, 1080)
 
-        self.orange_style = "background-color: #ffe6cc; border: 1px solid #d79b00; font-weight: bold; padding: 6px; border-radius: 3px;"
-        self.green_style = "background-color: #21ba45; color: white; font-weight: bold; font-size: 15px; padding: 12px; border-radius: 4px;"
+        self.orange_style = theme.ACTIVE_INPUT_STYLE
+        self.green_style = theme.highlighted_button(font_size=15, padding="12px")
 
         self.autosave_timer = QTimer(self)
         self.autosave_timer.timeout.connect(self.controller.save_project_payload)

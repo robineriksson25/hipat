@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QWidget, QVBoxLayout, QTextEdit, QLabel, QCheckBox
 from PySide6.QtGui import QFont, QTextCursor, QTextCharFormat, QColor
 from PySide6.QtCore import QTimer
 from typing import TYPE_CHECKING
+from gui import theme
 
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
@@ -44,7 +45,7 @@ class LogViewer(QWidget):
         self.text_area = QTextEdit()
         self.text_area.setReadOnly(True)
         self.text_area.setFont(QFont("Courier New", 9))
-        self.text_area.setStyleSheet("QTextEdit { background-color: #1e1e1e; color: #cccccc; }")
+        self.text_area.setStyleSheet(f"QTextEdit {{ background-color: {theme.HEADER_BG}; color: {theme.STANDARD_TEXT}; }}")
         layout.addWidget(self.text_area)
 
         self.chk_color = QCheckBox("Render ANSI colors")

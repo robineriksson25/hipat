@@ -1,6 +1,7 @@
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLabel, QHBoxLayout, QPushButton, QFileDialog, QMessageBox)
 from PySide6.QtCore import Qt
 import os
+from gui import theme
 
 class HiPATStartupDialog(QDialog):
     """Launcher dialog for creating or opening a HiPAT project."""
@@ -16,17 +17,17 @@ class HiPATStartupDialog(QDialog):
         layout.setContentsMargins(30, 25, 30, 25)
         layout.setSpacing(15)
         
-        title = QLabel("<h2>HiPAT</h2><p style='color:#666;'></p>")
+        title = QLabel("<h2>HiPAT</h2><p style='color:#00ffda;'></p>")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
         
         btn_layout = QHBoxLayout()
         self.btn_new = QPushButton("Create New Project")
-        self.btn_new.setStyleSheet("padding: 12px; font-weight: bold; background-color: #21ba45; color: white; border-radius: 4px;")
+        self.btn_new.setStyleSheet(theme.highlighted_button(padding="12px"))
         self.btn_new.clicked.connect(self.on_new_project)
         
         self.btn_open = QPushButton("Open Project Folder")
-        self.btn_open.setStyleSheet("padding: 12px; font-weight: bold; background-color: #dae8fc; color: #333; border: 1px solid #6c8ebf; border-radius: 4px;")
+        self.btn_open.setStyleSheet(theme.standard_button(padding="12px"))
         self.btn_open.clicked.connect(self.on_open_project)
         
         btn_layout.addWidget(self.btn_new)

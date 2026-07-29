@@ -18,7 +18,6 @@ DEFAULT_VALS = {'direction': 'merge',
                'label': '',
                'resync': True,
                'smoothing': 1,
-               'special': False
                }
 
 DIRECTIONS = {'merge': 'default',
@@ -92,7 +91,7 @@ class TestCaseGenerator:
             print(f"scenario {self.label} has avg. {var.estim} = {np.mean(epsilon)}")
         return data
 
-    def gen_testCase(self, others:list[TestCaseGenerator] = [], special: bool = False) -> None:
+    def gen_testCase(self, others:list[TestCaseGenerator] = []) -> None:
         """Build matplotlib figures for all configured plot types and attach to analysis."""
         ana = self.testCase.analysis
         plots = self.fetch('plots')
@@ -102,9 +101,8 @@ class TestCaseGenerator:
             _logger.warning(f"Number of plots ({n_plots}) may not fit on page.")
 
         for j, var in enumerate(self.variables):
-            _n_plots = 2 if special else n_plots
-            fig, axes = plt.subplots(_n_plots,
-                figsize=(8, PLOT_HEIGHT * _n_plots),
+            fig, axes = plt.subplots(n_plots,
+                figsize=(8, PLOT_HEIGHT * n_plots),
                 squeeze=False,
                 constrained_layout=True,
             )
@@ -112,29 +110,21 @@ class TestCaseGenerator:
 
             fig.suptitle(var.title, fontweight="bold")
 
-            _title = f"{self.fetch('direction')} {var.title}" if special else var.title
             for ax in axes:
                 ax.locator_params(axis="y", nbins=6)
                 ax.grid(True, alpha=0.3)
-                ax.set_ylabel(_title)
-
-            if special:
-                scenarios = others + [self]
+                ax.set_ylabel(var.title)
+        
+            for i, plot_type in enumerate(plots):
+                plot = plotters.PlotType(plot_type)
+                ax = axes[i]
+                if len(others):
+                    plotters.compare(ax, plotters.PLOTTERS[plot], others + [self], var, n_sigma = self.fetch('n_sigma'))  
+                else:  
+                    plotters.PLOTTERS[plot](ax, self.data, var, self.label, n_sigma = self.fetch('n_sigma'))
                 
-                plotters.compare_special(axes, scenarios, var, n_sigma = self.fetch('n_sigma'))
-
-                                
-            else:
-                for i, plot_type in enumerate(plots):
-                    plot = plotters.PlotType(plot_type)
-                    ax = axes[i]
-                    if len(others):
-                        plotters.compare(ax, plotters.PLOTTERS[plot], [self] + others, var, n_sigma = self.fetch('n_sigma'))  
-                    else:  
-                        plotters.PLOTTERS[plot](ax, self.data, var, self.label, n_sigma = self.fetch('n_sigma'))
-                    
-                    if plot not in (plotters.PlotType.ErrorCDF, plotters.PlotType.NormErrorCDF):
-                        ax.set_xlabel("Time [s]")
+                if plot not in (plotters.PlotType.ErrorCDF, plotters.PlotType.NormErrorCDF):
+                    ax.set_xlabel("Time [s]")
 
             ana[j].plotter = {"Fig": fig}
             ana[j].saveIFigs = True

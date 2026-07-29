@@ -1,6 +1,7 @@
 import ast
 import re
 import xml.etree.ElementTree as ET
+
 ADD_ATTR_RE = re.compile(r"^add attr (?P<name>'.*?') to (?P<path>\S+) with value (?P<value>.+)$")
 REMOVE_ATTR_RE = re.compile(r"^remove attr (?P<name>'.*?') of (?P<path>\S+)$")
 CHANGE_ATTR_RE = re.compile(r"^change attr (?P<name>'.*?') of (?P<path>\S+) to (?P<value>.+)$")

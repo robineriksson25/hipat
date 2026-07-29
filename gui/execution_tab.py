@@ -15,6 +15,7 @@ except ImportError:
 from controllers.main_controller import Controller
 from linker.monitor import Monitor
 from linker.xml_helper import DEFAULT_SKIPS
+from gui import theme
 class ExecutionTab(QWidget):
     """UI tab for running test pipelines, tracking progress, and previewing PDF reports."""
     def __init__(self, main_controller: Controller):
@@ -58,24 +59,15 @@ class ExecutionTab(QWidget):
         hline.setFrameShadow(QFrame.Shadow.Sunken)
         
         self.btn_run = QPushButton("Run")
-        self.btn_run.setStyleSheet("""
-            QPushButton { background-color: #21ba45; color: white; font-weight: bold; font-size: 15px; padding: 12px; border-radius: 4px; }
-            QPushButton:disabled { background-color: #a0a0a0; color: #d0d0d0; }
-        """)
+        self.btn_run.setStyleSheet(theme.highlighted_button(font_size=15, padding="12px"))
         self.btn_run.clicked.connect(self.controller.trigger_pipeline_run)
 
         self.btn_run_remote = QPushButton("Run Remote")
-        self.btn_run_remote.setStyleSheet("""
-            QPushButton { background-color: #2185d0; color: white; font-weight: bold; font-size: 15px; padding: 12px; border-radius: 4px; }
-            QPushButton:disabled { background-color: #a0a0a0; color: #d0d0d0; }
-        """)
+        self.btn_run_remote.setStyleSheet(theme.standard_button(font_size=15, padding="12px"))
         self.btn_run_remote.clicked.connect(self.controller.trigger_remote_pipeline_run)
 
         self.btn_stop = QPushButton("Stop")
-        self.btn_stop.setStyleSheet("""
-            QPushButton { background-color: #db2828; color: white; font-weight: bold; font-size: 15px; padding: 12px; border-radius: 4px; }
-            QPushButton:disabled { background-color: #a0a0a0; color: #d0d0d0; }
-        """)
+        self.btn_stop.setStyleSheet(theme.standard_button(font_size=15, padding="12px"))
         self.btn_stop.clicked.connect(self.stop_execution)
         self.btn_stop.setEnabled(False)
 
@@ -108,18 +100,19 @@ class ExecutionTab(QWidget):
             pbar = QProgressBar()
             pbar.setValue(0)
             pbar.setTextVisible(True)
-            pbar.setStyleSheet("""
-                QProgressBar {
-                    border: 1px solid #bbb;
+            pbar.setStyleSheet(f"""
+                QProgressBar {{
+                    border: 1px solid {theme.BUTTON_STANDARD};
                     border-radius: 4px;
                     text-align: center;
-                    background-color: #f3f3f3;
+                    background-color: {theme.HEADER_BG};
+                    color: {theme.STANDARD_TEXT};
                     height: 18px;
-                }
-                QProgressBar::chunk {
-                    background-color: #21ba45;
+                }}
+                QProgressBar::chunk {{
+                    background-color: {theme.CELADON};
                     border-radius: 3px;
-                }
+                }}
             """)
             progress_layout.addWidget(lbl)
             progress_layout.addWidget(pbar)
@@ -147,9 +140,7 @@ class ExecutionTab(QWidget):
         # --- Added Download Button here ---
         self.btn_download = QPushButton("Download PDF Report")
         self.btn_download.setIcon(self.style().standardIcon(self.style().StandardPixmap.SP_DialogSaveButton))
-        self.btn_download.setStyleSheet("""
-            QPushButton { font-weight: bold; padding: 8px; margin-top: 5px; }
-        """)
+        self.btn_download.setStyleSheet(theme.standard_button(padding="8px"))
         self.btn_download.clicked.connect(self.download_pdf)
         preview_layout.addWidget(self.btn_download)
         # ----------------------------------

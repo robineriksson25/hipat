@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPixmap
 from typing import TYPE_CHECKING
+from gui import theme
 
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
@@ -53,10 +54,7 @@ class TFigViewer(QWidget):
 
         bottom_row = QHBoxLayout()
         btn_open = QPushButton("Open Selected")
-        btn_open.setStyleSheet(
-            "background-color: #2185d0; color: white; font-weight: bold; "
-            "font-size: 14px; padding: 10px; border-radius: 4px;"
-        )
+        btn_open.setStyleSheet(theme.highlighted_button(font_size=14, padding="10px"))
         btn_open.clicked.connect(self._open_selected)
         bottom_row.addWidget(btn_open, stretch=1)
 
@@ -73,7 +71,7 @@ class TFigViewer(QWidget):
         # Right panel: image preview grid
         self.preview_scroll = QScrollArea()
         self.preview_scroll.setWidgetResizable(True)
-        self.preview_scroll.setStyleSheet("background-color: #f0f0f0; border: 1px solid #ccc;")
+        self.preview_scroll.setStyleSheet(f"background-color: {theme.HEADER_BG}; border: 1px solid {theme.BUTTON_STANDARD};")
         self.preview_container = QWidget()
         self.preview_layout = QGridLayout(self.preview_container)
         self.preview_layout.setContentsMargins(8, 8, 8, 8)

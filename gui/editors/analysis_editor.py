@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt
 from controllers.main_controller import Controller
 from backend.variables import VAR_DEFS_PVA, VAR_DEFS
 from backend.plotters import PlotType
+from gui import theme
 class AnalysisEditor(QWidget):
     """Editor for creating, configuring, and managing test case definitions."""
     def __init__(self, main_controller: Controller):
@@ -34,7 +35,7 @@ class AnalysisEditor(QWidget):
         create_layout.addWidget(self.txt_tc_name)
         
         btn_create = QPushButton("Create Test Case")
-        btn_create.setStyleSheet("background-color: #9673a6; color: white; font-weight: bold; padding: 6px;")
+        btn_create.setStyleSheet(theme.highlighted_button())
         btn_create.clicked.connect(self.handle_create_test_case)
         create_layout.addWidget(btn_create)
         left_panel.addWidget(create_group)
@@ -199,7 +200,7 @@ class AnalysisEditor(QWidget):
         self.import_list_widget.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         avail_layout.addWidget(self.import_list_widget)
         btn_import = QPushButton("Add to Test Case ➡️")
-        btn_import.setStyleSheet("background-color: #6c8ebf; color: white; font-weight: bold; padding: 4px;")
+        btn_import.setStyleSheet(theme.standard_button(padding="4px"))
         btn_import.clicked.connect(self.handle_import)
         avail_layout.addWidget(btn_import)
         scen_link_layout.addLayout(avail_layout)
@@ -211,7 +212,7 @@ class AnalysisEditor(QWidget):
         self.active_scenarios_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         used_layout.addWidget(self.active_scenarios_list)
         btn_remove = QPushButton("⬅️ Remove Selected")
-        btn_remove.setStyleSheet("background-color: #d9534f; color: white; font-weight: bold; padding: 4px;")
+        btn_remove.setStyleSheet(theme.standard_button(padding="4px"))
         btn_remove.clicked.connect(self.handle_remove)
         used_layout.addWidget(btn_remove)
         scen_link_layout.addLayout(used_layout)

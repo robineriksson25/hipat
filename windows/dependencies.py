@@ -3,6 +3,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QLabel, QFormLayout, QLineE
 
 import os
 import xml.etree.ElementTree as ET
+from gui import theme
 
 CONFIG_FILE = os.path.join("tapih", "config.xml")
 
@@ -43,7 +44,7 @@ class DependencyConfigDialog(QDialog):
         layout.setSpacing(12)
         
         title = QLabel("<h3>Test Dependencies</h3>"
-                       "<p style='color:#555;'>Please specify the executable locations for the following components:</p>")
+                       "<p style='color:#cccccc;'>Please specify the executable locations for the following components:</p>")
         layout.addWidget(title)
         
         form = QFormLayout()
@@ -74,7 +75,7 @@ class DependencyConfigDialog(QDialog):
         layout.addSpacing(10)
         
         self.btn_save = QPushButton("Save")
-        self.btn_save.setStyleSheet("padding: 10px; font-weight: bold; background-color: #21ba45; color: white; border-radius: 4px;")
+        self.btn_save.setStyleSheet(theme.highlighted_button(padding="10px"))
         self.btn_save.clicked.connect(self.handle_save)
         layout.addWidget(self.btn_save)
 

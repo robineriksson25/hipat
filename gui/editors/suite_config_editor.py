@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from controllers.main_controller import Controller
 
 from gui.editors.xml_editor import InlineXMLEditor
+from gui import theme
 class SuiteConfigEditor(QWidget):
     """Editor for managing scenario configurations and their custom option assignments."""
     def __init__(self, main_controller: Controller):
@@ -46,12 +47,12 @@ class SuiteConfigEditor(QWidget):
         create_layout.addWidget(self.txt_scen_name)
         
         btn_create = QPushButton("Create Scenario")
-        btn_create.setStyleSheet("background-color: #9673a6; color: white; font-weight: bold; padding: 6px;")
+        btn_create.setStyleSheet(theme.highlighted_button())
         btn_create.clicked.connect(self.handle_create_scenario)
         create_layout.addWidget(btn_create)
         left_panel.addWidget(create_group)
 
-        list_group = QGroupBox("Active Scenario Workspace Registry")
+        list_group = QGroupBox("Scenario List")
         list_layout = QVBoxLayout(list_group)
         self.scen_list_widget = QListWidget()
         self.scen_list_widget.itemClicked.connect(self.handle_scen_item_clicked)
@@ -98,11 +99,11 @@ class SuiteConfigEditor(QWidget):
 
         custom_action_bar = QHBoxLayout()
         self.btn_add_opt = QPushButton("New Custom Option")
-        self.btn_add_opt.setStyleSheet("background-color: #6c8ebf; color: white; font-weight: bold; padding: 5px;")
+        self.btn_add_opt.setStyleSheet(theme.standard_button(padding="5px"))
         self.btn_add_opt.clicked.connect(self.handle_add_custom_option)
         
         self.btn_remove_opt = QPushButton("Remove Selected")
-        self.btn_remove_opt.setStyleSheet("background-color: #d9534f; color: white; font-weight: bold; padding: 5px;")
+        self.btn_remove_opt.setStyleSheet(theme.standard_button(padding="5px"))
         self.btn_remove_opt.clicked.connect(self.handle_remove_custom_option)
         
         custom_action_bar.addWidget(self.btn_add_opt)
@@ -518,7 +519,7 @@ class SuiteConfigEditor(QWidget):
             gendi_layout = QVBoxLayout(gendi_msg)
             gendi_label = QLabel(msg)
             gendi_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            gendi_label.setStyleSheet("padding: 20px; color: #666;")
+            gendi_label.setStyleSheet(f"padding: 20px; color: {theme.BUTTON_STANDARD};")
             gendi_layout.addWidget(gendi_label)
             self.xml_tabs.addTab(gendi_msg, "GenDi Parameters")
 
@@ -535,7 +536,7 @@ class SuiteConfigEditor(QWidget):
             postpro_layout = QVBoxLayout(postpro_msg)
             postpro_label = QLabel(msg)
             postpro_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            postpro_label.setStyleSheet("padding: 20px; color: #666;")
+            postpro_label.setStyleSheet(f"padding: 20px; color: {theme.BUTTON_STANDARD};")
             postpro_layout.addWidget(postpro_label)
             self.xml_tabs.addTab(postpro_msg, "PostPro Parameters")
 

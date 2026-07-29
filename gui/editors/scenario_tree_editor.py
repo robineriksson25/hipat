@@ -12,6 +12,8 @@ import uuid
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
 
+from gui import theme
+
 class ScenarioTreeEditor(QWidget):
     """Visual editor for branching scenario trees with option toggling."""
     def __init__(self, main_controller: 'Controller'):
@@ -49,7 +51,7 @@ class ScenarioTreeEditor(QWidget):
         control_layout.addWidget(self.btn_delete)
         
         self.btn_save = QPushButton("Apply & Save All to Workspace")
-        self.btn_save.setStyleSheet("background-color: #21ba45; color: white; font-weight: bold;")
+        self.btn_save.setStyleSheet(theme.highlighted_button())
         self.btn_save.clicked.connect(self.handle_apply)
         control_layout.addWidget(self.btn_save)
 

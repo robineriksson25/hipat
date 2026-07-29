@@ -33,7 +33,7 @@ class Controller:
         self.data = {}
         self.workspace_scenarios = []
         self.active_input_stream = "log_txt"
-        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params", "cloning_template"]}
+        self.file_paths = self._default_file_paths()
         self.selected_option = ""
         self.project_options = set()
         self.postpro_editor: InlineXMLEditor
@@ -41,6 +41,17 @@ class Controller:
         self.test_running = False
         self.process = None
         self.preferences_path = os.path.join(self.hipat_home, "preferences.json")
+
+    @property
+    def default_cloning_template(self) -> str:
+        """Path to the cloning template bundled with HiPAT, used by default for any project."""
+        return os.path.join(self.hipat_home, "tapih", "GENDI_CLONAGE.popudt")
+
+    def _default_file_paths(self) -> dict:
+        """Return a fresh file_paths mapping with the default cloning template applied."""
+        paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params", "cloning_template"]}
+        paths["cloning_template"] = self.default_cloning_template
+        return paths
 
     def save_preferences(self):
         try:
@@ -67,7 +78,7 @@ class Controller:
         self.tapih = tp.TapihInterface(self)
         self.workspace_scenarios = []
         self.active_input_stream = "log_txt"
-        self.file_paths = {k: '' for k in ["gendi_command", "log_txt", "trajectory_xpf", "gendi_params", "postpro_params", "cloning_template"]}
+        self.file_paths = self._default_file_paths()
         self.selected_option = ""
         self.scenarioController.set_state({})
         self.analysisController.set_state({})
@@ -290,6 +301,8 @@ class Controller:
                 self.data = json.load(f)
             
             self.file_paths = self.data.get("file_paths", self.file_paths)
+            if not self.file_paths.get("cloning_template"):
+                self.file_paths["cloning_template"] = self.default_cloning_template
             self.active_input_stream = self.data.get("active_input_stream", "log_txt")
             self.workspace_scenarios = self.data.get("workspace_scenarios", [])
 
@@ -380,6 +393,8 @@ class Controller:
             self.data = json.load(f)
 
         self.file_paths = self.data.get("file_paths", {})
+        if not self.file_paths.get("cloning_template"):
+            self.file_paths["cloning_template"] = self.default_cloning_template
         self.active_input_stream = self.data.get("active_input_stream", "log_txt")
         self.workspace_scenarios = self.data.get("workspace_scenarios", [])
 

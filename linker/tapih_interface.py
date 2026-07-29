@@ -155,7 +155,6 @@ class TapihInterface:
                 kw = json.load(f)
 
             tc_type = kw.get("type", "standard")
-            special = (test_case == "compare_hz")
             with open(op.join(self.batch_path, 'TestCases', f'TC_{test_case}.py'), 'w', encoding='utf-8') as f:
                 if tc_type == "mc_chi2":
                     f.write(TC_MC_CHI2(test_case, kw))
@@ -185,8 +184,7 @@ class TapihInterface:
                         scen_kw = kw
                         scen_kw['listInputScen'] = [scen_name]
                         f.write(TC_SCEN_INSTANCE(scen_name, scen_kw))
-                    body = TC_SPECIAL if special else TC_COMPARE
-                    f.write(body(scen_names))
+                    f.write(TC_COMPARE(scen_names))
 
 
 
@@ -242,8 +240,4 @@ class TC_{tc_name}(TMPLT_TC_MC_CHI2):
     END_TIME = {kw.get('end_time', None)!r}
     NB_TIRAGES_OPTI = {kw.get('nb_tirages_opti', 500)!r}
     NB_TIRAGES_MIN = {kw.get('nb_tirages_min', 50)!r}
-"""
-
-TC_SPECIAL = lambda scen_names: f"""\
-        {scen_names[-1]}.gen_testCase(others = [{', '.join(scen_names[:-1])}], special = True)
 """

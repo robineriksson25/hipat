@@ -6,11 +6,20 @@ build-backend = "setuptools.build_meta"
 name = "hipat"
 version = "0.1.0"
 description = "HiPAT — IHM for Monte Carlo Trajectory Analysis"
+readme = "README.md"
 requires-python = ">=3.10"
+dependencies = [
+    "PySide6",
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "paramiko",
+]
 
 [project.scripts]
 hipat = "cli:main"
+hipat-gui = "main:main"
 
 [tool.setuptools]
-py-modules = ["cli"]
+py-modules = ["cli", "main"]
 packages = ["backend", "controllers", "gui", "gui.editors", "linker", "windows"]

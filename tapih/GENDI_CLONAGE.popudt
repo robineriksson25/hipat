@@ -1,0 +1,48 @@
+<?xml version="1.0" standalone="yes"?>
+<exportTemplate>
+	<title>INS NAV</title>
+	<author>Exail</author>
+	<version>1.1</version>
+	<description>This template can be used to export from an Xpf file
+		the INS real-time navigation data logged in packets
+		of type InsInsNav version 3.</description>
+	<recommendedExtension>.txt</recommendedExtension>
+	<dataSource id="INS_NAV" defaultLabel="INS_NAV"/>
+	<header>
+# Delph INS export
+#
+# date: Elapsed Time
+# heading: Heading, degree
+# roll: Roll, degree
+# pitch: Pitch, degree
+# speedNorth: Speed in the north direction, meter/second
+# speedEast: Speed in the east direction, meter/second
+# speedUp: Speed in the up direction, meter/second
+#
+date\theading\troll\tpitch\tspeedNorth\tspeedEast\tspeedUp\r\n
+</header>
+	<record primaryDataSource="INS_NAV" fieldSeparator="\\t" recordSeparator="\\r\\n">
+		<field source="INS_NAV.date">
+			<description>Elapsed Time</description>
+			<formater type="timestamp" precision="4" notation="elapsedTime" mode="elapsed"/>
+		</field>
+		<field source="INS_NAV.heading">
+			<description>Heading, degree</description>
+		</field>
+		<field source="INS_NAV.roll">
+			<description>Roll, degree</description>
+		</field>
+		<field source="INS_NAV.pitch">
+			<description>Pitch, degree</description>
+		</field>
+		<field source="INS_NAV.speedNorth">
+			<description>Speed in the north direction, meter/second</description>
+		</field>
+		<field source="INS_NAV.speedEast">
+			<description>Speed in the east direction, meter/second</description>
+		</field>
+		<field source="INS_NAV.speedUp">
+			<description>Speed in the up direction, meter/second</description>
+		</field>
+	</record>
+</exportTemplate>

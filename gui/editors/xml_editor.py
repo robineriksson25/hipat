@@ -5,6 +5,7 @@ from PySide6.QtGui import QSyntaxHighlighter, QTextCharFormat, QColor, QFont, QK
 from PySide6.QtCore import QRegularExpression, Qt
 from typing import TYPE_CHECKING
 from linker.xml_patcher import patch_xml_from_diff
+from gui import theme
 import json
 if TYPE_CHECKING:
     from controllers.main_controller import Controller
@@ -16,23 +17,23 @@ class XMLHighlighter(QSyntaxHighlighter):
 
         # Tag format (<tagname ... > or </tagname>)
         tag_format = QTextCharFormat()
-        tag_format.setForeground(QColor("#000080")) # Navy Blue
+        tag_format.setForeground(QColor(theme.CELADON))  # Celadon accent
         tag_format.setFontWeight(QFont.Weight.Bold)
         self.rules.append((QRegularExpression(r"<[?\s]*[/]*[a-zA-Z0-9_:]+|[?]*>"), tag_format))
 
         # Attribute format (name=)
         attr_format = QTextCharFormat()
-        attr_format.setForeground(QColor("#7D007D")) # Purple
+        attr_format.setForeground(QColor("#9cdcfe"))  # Light blue
         self.rules.append((QRegularExpression(r"\b[a-zA-Z0-9_:-]+(?=\s*=)"), attr_format))
 
         # Value strings format ("value" or 'value')
         value_format = QTextCharFormat()
-        value_format.setForeground(QColor("#008000")) # Dark Green
+        value_format.setForeground(QColor("#ce9178"))  # Soft orange
         self.rules.append((QRegularExpression(r'"[^"\\]*(\\.[^"\\]*)*"|\'[^\'\\]*(\\.[^\'\\]*)*\''), value_format))
 
         # Comment format ()
         comment_format = QTextCharFormat()
-        comment_format.setForeground(QColor("#808080")) # Gray
+        comment_format.setForeground(QColor("#7f8c8d"))  # Muted gray
         comment_format.setFontItalic(True)
         self.rules.append((QRegularExpression(r""), comment_format))
 

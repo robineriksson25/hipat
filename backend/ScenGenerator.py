@@ -1,10 +1,7 @@
 import logging
 from numpy.random import default_rng
-from tapih import gendi, scen
-from backend.fetcher import Fetcher
+from tapih import scen
 import re
-
-_logger = logging.getLogger(__name__)
 
 NORMAL_RE = re.compile(
     r"^N\(\s*([-+]?\d*\.?\d+(?:[eE][-+]?\d+)?)\s*,\s*"

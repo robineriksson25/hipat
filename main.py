@@ -2,6 +2,7 @@ import windows.dependencies as dep
 import sys
 from controllers.main_controller import Controller
 from windows.app import HiPATStudio
+from gui.theme import apply_theme
 from PySide6.QtWidgets import QApplication, QDialog
 from PySide6.QtCore import qInstallMessageHandler, QtMsgType
 import os
@@ -15,9 +16,10 @@ def _qt_message_handler(mode, context, message):
     elif mode == QtMsgType.QtCriticalMsg:
         print(f"Qt Critical: {message}")
 
-if __name__ == "__main__":
+def main():
     qInstallMessageHandler(_qt_message_handler)
     app = QApplication(sys.argv)
+    apply_theme(app)
 
     if not dep.check_dependencies():
         config_wizard = dep.DependencyConfigDialog()
@@ -46,3 +48,7 @@ if __name__ == "__main__":
     window.restore_last_tab()
     window.show()
     sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()
