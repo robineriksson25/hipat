@@ -1,4 +1,4 @@
-Note: this is a repo from an internship at Exail that was copied from BitBucket for showcase; it does not work as is because it relies on internal libraries. The rest of the readme would also be confusing to people outside the organization.
+Note: this is a repo from an internship at Exail that was copied from BitBucket for showcase; it relies on internal libraries.
 
 # HiPAT
 
