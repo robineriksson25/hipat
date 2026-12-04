@@ -1,10 +1,10 @@
 # HiPAT
 
 **A Python application for automated Monte Carlo analysis and statistical validation of inertial navigation algorithms.**
-![Example usage](images/Picture4.png)
+
 Developed during my Algorithms Engineering internship at Exail in summer 2026, HiPAT provides a graphical interface and command-line tool for configuring, executing, and analyzing large-scale Monte Carlo simulations.
 
-The application automates the statistical validation pipeline, allowing engineers to systematically investigate the effects of sensor noise, biases, and GNSS outages on navigation algorithm performance without writing code.
+The application automates the statistical validation pipeline, allowing engineers to systematically investigate the effects of sensor noise, biases, and GNSS outages on navigation algorithm performance without writing code. See images below.
 
 ## Key Features
 
