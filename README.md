@@ -1,30 +1,6 @@
 # HiPAT
 
 **A Python application for automated Monte Carlo analysis and statistical validation of inertial navigation algorithms.**
-
-Developed during my Algorithms Engineering internship at Exail in summer 2026, HiPAT provides a graphical interface and command-line tool for configuring, executing, and analyzing large-scale Monte Carlo simulations.
-
-The application automates the statistical validation pipeline, allowing engineers to systematically investigate the effects of sensor noise, biases, and GNSS outages on navigation algorithm performance without writing code. See images below.
-
-## Key Features
-
-- Automated generation and execution of hundreds of Monte Carlo simulations.
-- Statistical validation using chi-squared consistency tests, sigma coverage tests, and RMS error analysis.
-- Dynamic configuration of XML parameters and randomized input distributions.
-- Interactive visualization and comparison of simulation results.
-- Automated PDF report generation.
-- Reusable and shareable experiment configurations.
-- Asynchronous execution and command-line support.
-
-## Workflow
-
-1. Generate modified trajectories from a reference trajectory under different noise and sensor configurations.
-2. Process the trajectories through inertial navigation algorithms.
-3. Compare the estimated trajectories against the reference data.
-4. Evaluate the statistical consistency of the estimated uncertainties.
-5. Generate interactive visualizations and statistical reports.
-
-**Note:** This project is shared with permission from Exail as a showcase of my internship work. Full execution requires proprietary internal software that is not included in this repository.
 ---
 **An IHM to run Monte Carlo analysis on XPF trajectory files.**
 
@@ -36,7 +12,7 @@ The workflow of tapih is
 3. Use **XpfNavDiff** to compare the PostProINS output against the GenDI output.
 4. Generate statistics (RMS, etc.) and plots.
 
-Note: this is a project from an internship at Exail, permission was given by the team to share this repository as a showcase of the project. It does not work as is because it relies on internal libraries.
+Note: this is a project from an internship at Exail, permission was given by the team to share this repository as a showcase of the project. It does not work as is because it relies on internal libraries. See images below.
 
 ---
 
